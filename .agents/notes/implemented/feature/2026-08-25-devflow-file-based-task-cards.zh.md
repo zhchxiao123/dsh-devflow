@@ -19,7 +19,7 @@ Harness 没有任何跨会话、跨 agent 的研发工作记录：todo 是会话
 
 journal 是权威、frontmatter 是投影：读取回放 journal（`foldJournal` 强制 revision 连续、created 首条、从当前位置出发、blocked 精确恢复），结构非法的 journal 以指明文件与行号的错误使读取失败，投影漂移被告警并覆盖。这与 session log 的 event-sourcing 姿势同构，后续切片可以在"model-visible ⟺ logged"不破的前提下记录 agent 触发的流转。
 
-写路径在 journal 追加处提交：`transition` 依次执行 revision CAS、边合法性与 `devflow/transition` waterfall（门禁扩展点），随后追加、重写投影（失败仅告警）并 emit `devflow/stage-changed`，其 revision 单调不变量由 Definition 伴生插件拥有。领域拒绝以稳定 code 解析而非 reject，镜像 shell 缝的结果姿态。`claim` 是带心跳与幂等释放的 `O_EXCL` 租约文件——跨进程互斥机制，因为 journal 追加本身没有文件锁。模型侧变更工具（`devflow_take`、`devflow_transition`）要求归属 agent 会话，并把每次已提交移动记录为 `devflow/transition` Session 事件，在 `.devflow` journal 保持权威的同时维持"model-visible ⟺ logged"。按仓库的 dead-vocabulary 门禁，事件词汇与它的第一个 dispatcher 同切片声明。门禁、审批、驱动器与 UI 作为 PRD 的后续切片落地。
+写路径在 journal 追加处提交：`transition` 依次执行 revision CAS、边合法性与 `devflow/transition` waterfall（门禁扩展点），随后追加、重写投影（失败仅告警）并 emit `devflow/stage-changed`，其 revision 单调不变量由 Definition 伴生插件拥有。领域拒绝以稳定 code 解析而非 reject，镜像 shell 缝的结果姿态。`claim` 是带心跳与幂等释放的 `O_EXCL` 租约文件——跨进程互斥机制，因为 journal 追加本身没有文件锁。模型侧变更工具（`devflow_take`、`devflow_transition`）要求归属 agent 会话，并把每次已提交移动记录为 `devflow/transition` Session 事件，在 `.devflow` journal 保持权威的同时维持"model-visible ⟺ logged"。按仓库的 dead-vocabulary 门禁，事件词汇与它的第一个 dispatcher 同切片声明。阶段驱动器（`dsh-devflow-driver`）是 subagent 缝之上的排队 Consumer：一个合成的、从不被提示的父 agent 锚定谱系，每个被派发子代理以卡片为目标外加固定工具契约，子代理运行期间租约心跳续约，失败把卡片停驻 `blocked`，revision 倒退触发静默重扫。本期交付单一执行体（一次性 subagent）；PRD 的 `goal` 与 Ralph 执行体推迟到驱动器能为每张卡拥有活跃宿主 agent。UI 作为 PRD 的后续切片落地。
 
 ## Alternatives considered
 

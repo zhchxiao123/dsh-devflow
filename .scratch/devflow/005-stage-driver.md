@@ -1,6 +1,7 @@
 ---
 title: 'devflow 阶段驱动：stage-changed → preset 化 agent 派发'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-25
 prd: .agents/prd/2026-08-25-devflow-file-based-dev-state.md
 ---
@@ -26,3 +27,11 @@ PRD：`.agents/prd/2026-08-25-devflow-file-based-dev-state.md`
 ## Blocked by
 
 - `.scratch/devflow/003-command-gates-and-rework.md`
+
+## Resolution
+
+Shipped in commits 1f11f3fba2 (stale-lease takeover + claim-expired journal entries) and e314d42d9a (the driver) on branch worktree-devflow-prd. Acceptance criteria met, with three recorded adaptations:
+- Stage config maps to `{ provider, instructions }` over the subagent seam rather than `{ preset, executor }`: one executor kind ships (one-shot subagent). The `goal` executor needs a live host agent per card and Ralph builds on the workflow engine; both are deferred and recorded in the package's Known Limitations and the Agent Note.
+- The lease-takeover mechanics moved into the seam (`claim` with `staleAfterMs`) so the audit entry (`claim-expired`) lives in the journal vocabulary rather than driver-private state.
+- The real-model e2e is deferred with the executor work; dispatch mechanics (claim → start → settle → release, prompt content, cap, takeover, parking, regression rescan, HMR abort) are covered through the real SubagentRuntime with a scripted provider.
+Verified: 109 package tests, per-file coverage thresholds, scoped typecheck/lint, and the touched doc-sync gates.
