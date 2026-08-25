@@ -1,6 +1,7 @@
 ---
 title: 'devflow 审批应答 + /devflow 干预命令 + 归档收尾'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-25
 prd: .agents/prd/2026-08-25-devflow-file-based-dev-state.md
 ---
@@ -26,3 +27,11 @@ PRD：`.agents/prd/2026-08-25-devflow-file-based-dev-state.md`
 
 - `.scratch/devflow/004-human-approval-interaction.md`
 - `.scratch/devflow/006-web-readonly-panel.md`
+
+## Resolution
+
+Shipped in commit 3a911bbc14 (branch worktree-devflow-prd). The operations plane closes with two recorded deviations from the sketch:
+- 审批应答：面板不新增审批行。004/006 已把审批路由到既有 approval composer（gates 经 `ctx.approval` 发起一次性请求），恰好一次生效与双窗口互斥由 interaction 平面自身保证；devflow 面板保持纯只读，本切片没有需要新建的应答通道。
+- `/devflow` 不是门禁旁路：`move` 按卡片当前 revision 经普通执行器提交（边合法性、打回 reason、gates waterfall 照常裁决），journal actor 为 `{"kind":"command","name":"devflow"}`；恢复 blocked 就是一次普通 move。因此审批边即使用命令面也走 parked-blocked 路径——强制执行留在 executor（devflow-gates README 已同步）。`takeover` 是唯一强制动词：`claim(id, actor, { staleAfterMs: 0 })`，任何过去的心跳都算过期，驱逐以 `claim-expired` 入 journal，原持有者的下一次提交被 CAS 拒绝（严格年龄比较意味着同毫秒/未来心跳仍算存活，作为已记录边界）。
+- 归档：能力缝新增 `archiveDone`，文件 Provider 把每张 done 卡目录按最后一条 journal 的月份整体 rename 进 `archive/<YYYY-MM>/<id>/`（`at` 无 YYYY-MM 前缀时回退当前月份）；`list` 只扫 `tasks/`，归档卡即离开看板且 journal 完整保留。归档只写不读（没有列出/恢复操作），已记入 README Known Limitations。
+Verified: 6 command tests（含 real-Loader composition 转写：/devflow move 经命令运行时提交并落 command actor journal）+ devflow/ui-devflow/ui-jobs 全量 151 tests 零未覆盖行 + 双编译面 + doc-sync 全部门禁（type-equiv 手册化为逐符号块）+ duplication 0 clones（提取 escapeDismissHandler 进 ui-primitives）。快照转写由 loader-composition 测试承担；GIF 与真实模型 e2e 随 006 的遗留一并推迟。
