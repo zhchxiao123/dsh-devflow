@@ -1,6 +1,7 @@
 /**
- * Devflow board plugin, browser half: contributes one session-header action
- * that renders the workspace task board read-only. The board arrives through
+ * Devflow board plugin, browser half: contributes one control in the session
+ * header's right-aligned utility cluster whose popover renders the workspace
+ * task board read-only from the page's top-right corner. The board arrives through
  * the Remote `devflow` namespace — one fetch per established connection
  * (`connection/reset`, which also fires on the first connect) and one per
  * forwarded `devflow/stage-changed` event — and lands in a declared store, so
@@ -63,12 +64,13 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.on('connection/reset', () => { void refresh() }), 'ui-devflow: connection refresh')
   void refresh()
   ctx.slots.inject(
-    'conversation.session.header.actions',
+    'conversation.session.header.utilities',
     () => ctx.slots.register({
-      name: 'conversation.session.header.actions',
+      name: 'conversation.session.header.utilities',
       id: 'devflow-board',
-      // After the background-job list: workspace flow reads after process work.
-      order: 30,
+      // The right-aligned utility cluster is the design's top-right anchor;
+      // the board reads before the session-log control (default order 0).
+      order: -10,
       locale: NS,
       inject: (): DevflowBoardInjected => ({ hooks: { devflowBoard: board } }),
     }, DevflowBoardAction),

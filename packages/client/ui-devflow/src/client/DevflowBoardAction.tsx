@@ -15,9 +15,9 @@ export interface DevflowBoardInjected {
   }
 }
 
-/** Full props for the session-header devflow board action. */
+/** Full props for the session-header devflow board control. */
 export type DevflowBoardActionProps =
-  PropsRuntime<'conversation.session.header.actions'>
+  PropsRuntime<'conversation.session.header.utilities'>
   & InjectFace<DevflowBoardInjected>
   & PropsLocale<typeof NS>
 

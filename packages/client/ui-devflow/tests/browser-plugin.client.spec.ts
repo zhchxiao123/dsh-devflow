@@ -16,10 +16,10 @@ import { apply as applyNode } from '../src/index.ts'
 import * as DevflowInvariant from '../src/invariant.ts'
 import { en, NS, zh } from '../src/client/locales.ts'
 
-/** Slot ledger reader: entry ids currently registered in the header list. */
+/** Slot ledger reader: entry ids currently registered in the header utility list. */
 function headerEntryIds(ctx: Context): (string | undefined)[] {
   return ctx.slots
-    .entries('conversation.session.header.actions')
+    .entries('conversation.session.header.utilities')
     .map(entry => entry.options.id)
 }
 
@@ -38,7 +38,7 @@ async function bench(listResult: () => unknown): Promise<Bench> {
   ctx.slots.register({
     name: 'root',
     children: {
-      'conversation.session.header.actions': { kind: 'list', scope: 'session' },
+      'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
     },
   } as never, () => null)
   ctx.provide('sessions', {})
@@ -75,7 +75,7 @@ describe('ui-devflow browser half', () => {
     expect(headerEntryIds(ctx)).toContain('devflow-board')
     // The registration-side seat hands the renderer the plugin-owned board store.
     const entry = ctx.slots
-      .entries('conversation.session.header.actions')
+      .entries('conversation.session.header.utilities')
       .find(candidate => candidate.options.id === 'devflow-board')
     const seat = (entry?.inject as (() => DevflowBoardInjected) | undefined)?.()
     expect(seat?.hooks.devflowBoard.getSnapshot()).toEqual({ cards: [] })
