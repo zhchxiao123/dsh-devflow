@@ -7,7 +7,8 @@
  * @module @deepseek-ai/dsh-devflow
  */
 
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
+import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   ArtifactRequest,
   ArtifactResult,
@@ -69,7 +70,7 @@ declare module '@deepseek-ai/cordis' {
  * - A structurally invalid journal fails the read loudly, naming the file and
  *   line; a card is never silently skipped.
  */
-export abstract class DevflowStore extends Service {
+export abstract class DevflowStore extends TypertRemoteService {
   constructor(ctx: Context) {
     super(ctx, 'devflow')
   }
@@ -122,6 +123,28 @@ export abstract class DevflowStore extends Service {
    * @returns the outcome; domain rejections resolve with `ok: false`.
    */
   abstract attachArtifact(request: ArtifactRequest): Promise<ArtifactResult>
+
+  /**
+   * Remote face of {@link list}; the decorator cannot mark the abstract
+   * member, so this concrete adapter carries the identical contract.
+   * @param filter - optional narrowing; omitted lists every card.
+   * @returns cards ordered by id.
+   */
+  @Remote('list')
+  remoteExportList(filter?: CardFilter): Promise<DevCard[]> {
+    return this.list(filter)
+  }
+
+  /**
+   * Remote face of {@link read}; the decorator cannot mark the abstract
+   * member, so this concrete adapter carries the identical contract.
+   * @param id - the card id (its directory name).
+   * @returns the card with journal-derived current state.
+   */
+  @Remote('read')
+  remoteExportRead(id: DevflowCardId): Promise<DevCard> {
+    return this.read(id)
+  }
 }
 
 export default DevflowStore
