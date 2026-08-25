@@ -8,10 +8,10 @@ import type { CardLocation, DevCard } from '@deepseek-ai/dsh-devflow'
 import * as DevflowInvariantCompanion from '@deepseek-ai/dsh-devflow/invariant'
 import InvariantRegistry, { InvariantError } from '@deepseek-ai/dsh-invariants'
 
-function card(id: string, stage: CardLocation, stageRevision: number): DevCard {
+function card(id: string, stage: CardLocation, stageRevision: number, root = '/devflow'): DevCard {
   return {
     id: DevflowCardId(id),
-    root: '/devflow',
+    root,
     title: 'card',
     stage,
     stageRevision,
@@ -79,5 +79,16 @@ describe('devflow card-created invariants', () => {
     expect(() => {
       ctx.emit('devflow/card-created', card('0001-a', 'draft', 1))
     }).toThrow(/never reissued/)
+  })
+
+  it('tracks equal ids under different roots as different cards', async () => {
+    const ctx = await setup()
+    expect(() => {
+      ctx.emit('devflow/card-created', card('0001-a', 'draft', 1, '/ws-a/.devflow'))
+      ctx.emit('devflow/card-created', card('0001-a', 'draft', 1, '/ws-b/.devflow'))
+      ctx.emit('devflow/stage-changed', card('0001-a', 'designing', 2, '/ws-a/.devflow'), 'draft')
+      // The other root's card is still at rev 1; its move to rev 2 is legal.
+      ctx.emit('devflow/stage-changed', card('0001-a', 'designing', 2, '/ws-b/.devflow'), 'draft')
+    }).not.toThrow()
   })
 })

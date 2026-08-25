@@ -19,24 +19,27 @@ export const inject = ['invariants']
  */
 const install: InvariantInstaller = (ctx: Context, fail: InvariantFailure) => {
   const lastRevision = new Map<string, number>()
+  // Cards from different roots may share an id; the stream relations hold
+  // per root + id, the same key every store and driver book-keeping uses.
+  const key = (card: DevCard): string => `${card.root} ${card.id}`
   ctx.on('devflow/card-created', (card: DevCard) => {
     if (card.stage !== 'draft' || card.stageRevision !== 1) {
       fail(`devflow/card-created for card ${card.id} reports "${card.stage}" at rev ${card.stageRevision}; a card must enter the board as "draft" at revision 1`)
     }
-    if (lastRevision.has(card.id)) {
-      fail(`devflow/card-created repeats card ${card.id}; an id is never reissued`)
+    if (lastRevision.has(key(card))) {
+      fail(`devflow/card-created repeats card ${card.id} of root ${card.root}; an id is never reissued`)
     }
-    lastRevision.set(card.id, card.stageRevision)
+    lastRevision.set(key(card), card.stageRevision)
   }, { global: true })
   ctx.on('devflow/stage-changed', (card: DevCard, from: CardLocation) => {
     if (card.stage === from) {
       fail(`devflow/stage-changed for card ${card.id} reports no move (still at "${from}")`)
     }
-    const previous = lastRevision.get(card.id)
+    const previous = lastRevision.get(key(card))
     if (previous !== undefined && card.stageRevision <= previous) {
       fail(`devflow/stage-changed for card ${card.id} carries rev ${card.stageRevision} after rev ${previous}; revisions must strictly increase`)
     }
-    lastRevision.set(card.id, card.stageRevision)
+    lastRevision.set(key(card), card.stageRevision)
   }, { global: true })
 }
 
