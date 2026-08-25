@@ -1,0 +1,112 @@
+// Behavior of the seam vocabulary: journal decoding rejects malformed durable
+// entries, replay derives current state and enforces stream invariants, and the
+// abstract service registers/unregisters as `ctx.devflow` with the fiber.
+import { describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import DevflowStore, { decodeJournalEntry, DevflowCardId, foldJournal } from '@deepseek-ai/dsh-devflow'
+import type { CardFilter, DevCard, DevflowJournalEntry } from '@deepseek-ai/dsh-devflow'
+
+function entry(value: object): DevflowJournalEntry {
+  return decodeJournalEntry(value)
+}
+
+const CREATED = { rev: 1, at: 't1', type: 'created', by: { kind: 'human', name: 'dev' } }
+
+describe('decodeJournalEntry', () => {
+  it('decodes the three entry kinds', () => {
+    expect(entry(CREATED)).toEqual({ rev: 1, at: 't1', type: 'created', by: { kind: 'human', name: 'dev' } })
+    expect(entry({ rev: 2, at: 't2', type: 'transition', from: 'draft', to: 'designing', by: { kind: 'agent', session: 's1' }, reason: 'start' }))
+      .toMatchObject({ type: 'transition', from: 'draft', to: 'designing', reason: 'start' })
+    expect(entry({ rev: 3, at: 't3', type: 'artifact', path: 'artifacts/design.md', stage: 'designing' }))
+      .toMatchObject({ type: 'artifact', path: 'artifacts/design.md' })
+    expect(entry({ rev: 4, at: 't4', type: 'transition', from: 'designing', to: 'ready', by: { kind: 'command', name: 'devflow' } }))
+      .toMatchObject({ by: { kind: 'command', name: 'devflow' } })
+  })
+
+  it.each([
+    { label: 'non-object', value: 'x', message: 'must be a JSON object' },
+    { label: 'bad rev', value: { ...CREATED, rev: 0 }, message: '"rev" must be a positive integer' },
+    { label: 'bad at', value: { ...CREATED, at: '' }, message: '"at" must be a non-empty string' },
+    { label: 'unknown type', value: { rev: 1, at: 't', type: 'renamed' }, message: '"type" must be created, transition, or artifact' },
+    { label: 'bad from', value: { rev: 2, at: 't', type: 'transition', from: 'queued', to: 'draft' }, message: '"from" must be a stage' },
+    { label: 'bad to', value: { rev: 2, at: 't', type: 'transition', from: 'draft', to: 'queued' }, message: '"to" must be a stage' },
+    { label: 'bad actor kind', value: { rev: 1, at: 't', type: 'created', by: { kind: 'robot' } }, message: '"kind" must be human, agent, or command' },
+    { label: 'non-object actor', value: { rev: 1, at: 't', type: 'created', by: 'me' }, message: 'actor must be a JSON object' },
+    { label: 'empty optional string', value: { rev: 2, at: 't', type: 'transition', from: 'draft', to: 'designing', reason: '' }, message: '"reason" must be a non-empty string' },
+    { label: 'bad artifact path', value: { rev: 2, at: 't', type: 'artifact', path: '', stage: 'designing' }, message: '"path" must be a non-empty string' },
+    { label: 'bad artifact stage', value: { rev: 2, at: 't', type: 'artifact', path: 'a', stage: 'blocked' }, message: '"stage" must be one of' },
+  ])('rejects $label loudly', ({ value, message }) => {
+    expect(() => entry(value as object)).toThrow(message)
+  })
+})
+
+describe('foldJournal', () => {
+  it('replays a full pipeline pass with blocked bypass and artifacts', () => {
+    const state = foldJournal([
+      entry(CREATED),
+      entry({ rev: 2, at: 't', type: 'transition', from: 'draft', to: 'designing' }),
+      entry({ rev: 3, at: 't', type: 'artifact', path: 'artifacts/design.md', stage: 'designing' }),
+      entry({ rev: 4, at: 't', type: 'transition', from: 'designing', to: 'blocked' }),
+      entry({ rev: 5, at: 't', type: 'transition', from: 'blocked', to: 'designing' }),
+      entry({ rev: 6, at: 't', type: 'transition', from: 'designing', to: 'ready' }),
+    ])
+    expect(state).toEqual({ stage: 'ready', revision: 6, artifacts: ['artifacts/design.md'] })
+  })
+
+  it('keeps blockedFrom while blocked', () => {
+    const state = foldJournal([
+      entry(CREATED),
+      entry({ rev: 2, at: 't', type: 'transition', from: 'draft', to: 'blocked' }),
+    ])
+    expect(state.stage).toBe('blocked')
+    expect(state.blockedFrom).toBe('draft')
+  })
+
+  it.each([
+    { label: 'empty journal', entries: [], message: 'journal is empty' },
+    { label: 'first entry not created', entries: [{ rev: 1, at: 't', type: 'transition', from: 'draft', to: 'designing' }], message: 'entry 1 must be "created"' },
+    { label: 'repeated created', entries: [CREATED, { rev: 2, at: 't', type: 'created', by: { kind: 'human' } }], message: 'repeats "created"' },
+    { label: 'gap in revisions', entries: [CREATED, { rev: 3, at: 't', type: 'transition', from: 'draft', to: 'designing' }], message: 'revisions must be contiguous' },
+    { label: 'wrong departure', entries: [CREATED, { rev: 2, at: 't', type: 'transition', from: 'ready', to: 'developing' }], message: 'departs from "ready" but the card is at "draft"' },
+    { label: 'self transition', entries: [CREATED, { rev: 2, at: 't', type: 'transition', from: 'draft', to: 'draft' }], message: 'does not move the card' },
+    {
+      label: 'recovery to the wrong stage',
+      entries: [
+        CREATED,
+        { rev: 2, at: 't', type: 'transition', from: 'draft', to: 'blocked' },
+        { rev: 3, at: 't', type: 'transition', from: 'blocked', to: 'ready' },
+      ],
+      message: 'recovers to "ready" but the card blocked from "draft"',
+    },
+  ])('rejects $label', ({ entries, message }) => {
+    expect(() => foldJournal(entries.map(value => entry(value)))).toThrow(message)
+  })
+})
+
+class StubStore extends DevflowStore {
+  list(_filter?: CardFilter): Promise<DevCard[]> {
+    return Promise.resolve([])
+  }
+
+  read(id: DevflowCardId): Promise<DevCard> {
+    return Promise.reject(new Error(`no card ${id}`))
+  }
+}
+
+describe('DevflowStore service registration', () => {
+  it('registers as ctx.devflow and unregisters on fiber disposal', async () => {
+    const ctx = new Context()
+    const fiber = ctx.plugin(StubStore)
+    await fiber.await()
+    expect(ctx.get('devflow')).toBeInstanceOf(StubStore)
+    await fiber.dispose()
+    expect(ctx.get('devflow')).toBeUndefined()
+  })
+
+  it('rejects a second implementation in the same context', async () => {
+    const ctx = new Context()
+    await ctx.plugin(StubStore)
+    class SecondStore extends StubStore {}
+    await expect(ctx.plugin(SecondStore)).rejects.toThrow(/service "devflow" has been registered/)
+  })
+})

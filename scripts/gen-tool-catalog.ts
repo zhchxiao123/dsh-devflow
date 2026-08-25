@@ -46,6 +46,8 @@ import * as ToolBashPersistent from '@deepseek-ai/dsh-tool-bash-persistent'
 import * as ToolPwshPersistent from '@deepseek-ai/dsh-tool-pwsh-persistent'
 import CordisHostRunner from '@deepseek-ai/dsh-cordis-host-runner'
 import * as ToolCordis from '@deepseek-ai/dsh-tool-cordis'
+import FilesystemDevflowStore from '@deepseek-ai/dsh-devflow-filesystem'
+import * as ToolDevflow from '@deepseek-ai/dsh-tool-devflow'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import * as ToolFsSearch from '@deepseek-ai/dsh-tool-fs-search'
 import * as ToolStrReplaceEditor from '@deepseek-ai/dsh-tool-str-replace-editor'
@@ -270,6 +272,19 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'Not in any shipped tree (a deliberate opt-in — dynamic package code reaches the real runtime, see .agents/notes/implemented/feature/2026-07-08-self-referential-cordis-toolset.md). The toolset injects `ctx.dynamicCordisRunner` from `@deepseek-ai/dsh-cordis-host-runner`, which owns the definition registry and the vm sandbox; a composition missing it never activates the tools. A running package may register ADDITIONAL model-visible tools until it is stopped, undefined, or DSH restarts; a full changed request header logs those tool-set changes.',
+  },
+  {
+    pkg: '@deepseek-ai/dsh-tool-devflow',
+    dir: 'tool-devflow',
+    source: 'packages/devflow/tool-devflow/src/index.ts',
+    requires: ['ctx.tools', 'ctx.devflow'],
+    writes: ['tool/call', 'tool/result'],
+    async mount(ctx) {
+      await ctx.plugin(FilesystemDevflowStore)
+      await ctx.plugin(ToolDevflow)
+    },
+    note:
+      'Not in any shipped tree yet (the devflow bundle lands with the later PRD slices). Two read-only tools over the ctx.devflow task-card seam; current stage always comes from journal replay, so a structurally invalid journal surfaces as a tool error naming the file and line.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-bash-persistent',

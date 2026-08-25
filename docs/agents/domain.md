@@ -1,5 +1,7 @@
 # Domain docs
 
+English | [中文](domain.zh.md)
+
 Layout: **single-context**. One domain language covers the whole monorepo; there is no `CONTEXT.md`, `CONTEXT-MAP.md`, or `docs/adr/`. Skills that would read those files read the repository's existing equivalents instead — the repo's "one home per fact" rule forbids duplicating them into new files.
 
 ## Where to read
@@ -15,4 +17,4 @@ Layout: **single-context**. One domain language covers the whole monorepo; there
 - Use glossary terms exactly; one canonical term per concept. If a needed term is missing, add it to `docs/glossary.md` rather than coining a synonym locally.
 - Before changing anything under `packages/`, respect `docs/architecture.md` and the per-package rules in `packages/AGENTS.md`; before lifecycle/concurrency/teardown work, read `docs/defensive-patterns.md`.
 - Non-trivial changes add an Agent Note in the same PR (`.agents/notes/README.md` owns scope and format) — this is the repo's ADR mechanism.
-- Bilingual policy, word budgets, and doc placement rules live in `docs/AGENTS.md`; these three `docs/agents/*.md` files are agent-workflow configuration, not product documentation, and are English-only by design.
+- Bilingual policy, word budgets, and doc placement rules live in `docs/AGENTS.md`; these three `docs/agents/*.md` files are agent-workflow configuration, not product documentation.

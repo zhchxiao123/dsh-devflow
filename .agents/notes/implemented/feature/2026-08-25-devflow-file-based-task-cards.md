@@ -1,0 +1,31 @@
+# Agent Note: devflow — file-backed task cards behind a capability seam
+
+Status: implemented
+
+English | [中文](2026-08-25-devflow-file-based-task-cards.zh.md)
+
+## Problem
+
+The harness has no cross-session, cross-agent record of development work: todos are per-session, a goal is one objective in one session, and a workflow run is one foreground execution. Nothing answers "which stage is this piece of work at, who holds it, and what history led here" in a form that humans, git, CI, and agents can all read and write without a service. The PRD (`.agents/prd/2026-08-25-devflow-file-based-dev-state.md`) requires the state carrier to be files with an auditable, replayable history.
+
+## Decision
+
+A new capability seam `ctx.devflow` in `packages/devflow/`, three roles from the start:
+
+- `dsh-devflow` (Service Definition) owns the vocabulary — `DevCard`, the closed `DevStage` union (`draft | designing | ready | developing | reviewing | testing | done`, with `blocked` as a bypass location that remembers its origin stage), branded `DevflowCardId`, the journal entry union — plus the journal decode/replay every consumer shares and the abstract `DevflowStore`.
+- `dsh-devflow-filesystem` (Service Provider) maps cards to `<root>/tasks/<id>/` directories: `card.md` (YAML frontmatter projection + Markdown body) and append-only `journal.jsonl`.
+- `dsh-tool-devflow` (Consumer) registers the read tools `devflow_list` / `devflow_show`.
+
+The journal is the authority and the frontmatter a projection: reads replay the journal (`foldJournal` enforces contiguous revisions, created-first, current-location departures, and exact blocked recovery), a structurally invalid journal fails the read loudly naming file and line, and projection drift is warned and overridden. This mirrors the session log's event-sourcing posture, so later slices can log agent-driven transitions with "model-visible ⟺ logged" intact.
+
+This slice ships the read path only. The write path (transition pipeline with revision CAS and the `devflow/transition` waterfall, claims), the `devflow/*` events with their revision-monotonicity invariant, gates, driver, and UI land as the following PRD slices — event vocabulary is declared with its first dispatcher, never ahead of it, per the repository's dead-vocabulary gate.
+
+## Alternatives considered
+
+- **Directory-per-stage (moving card files between stage folders)** — rejected: renames break watcher identity and git continuity, and the state transition would live in a filesystem move that cannot carry a validating pipeline.
+- **Frontmatter as authority with no journal** — rejected: no audit trail, no replay after corruption or manual edits, and concurrent writers would silently overwrite each other's state.
+- **A single package** — rejected: the seam's three roles evolve independently (a future GitHub-Issues or SQLite provider must not touch the tools), and the glossary's capability-seam rule requires the complete trio.
+
+## Consequences
+
+Humans can hand-edit cards and the provider converges on the journal instead of trusting the edit — bought auditability, cost a mandatory journal file per card and fail-loud reads that make a malformed journal block that card until repaired. The read/write split means this slice cannot move a card; consumers see a read-only seam until the write-path slice lands.

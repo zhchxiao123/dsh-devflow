@@ -678,6 +678,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'devflow',
+    summary: 'Abstract task-card store registered as `ctx.devflow` (one implementation per context; loading a second throws, cordis\' standard duplicate-service behavior).',
+    description: 'Abstract task-card store registered as `ctx.devflow` (one implementation per context; loading a second throws, cordis\' standard duplicate-service behavior). Subclass, implement the abstract methods, and load the subclass as a plugin.\n\nImplementations must honor these read-side semantics:\n\n- Current state comes from journal replay (foldJournal); the card file\'s frontmatter is a projection. On disagreement the journal wins and the drift is warned, never silently adopted.\n- A structurally invalid journal fails the read loudly, naming the file and line; a card is never silently skipped.',
+    methods: [
+      {
+        signature: 'abstract list(filter?: CardFilter): Promise<DevCard[]>',
+        description: 'List the cards in the active set.',
+        parameters: [{ name: 'filter', description: 'optional narrowing; omitted lists every card.' }],
+        returns: 'cards ordered by id.',
+      },
+      {
+        signature: 'abstract read(id: DevflowCardId): Promise<DevCard>',
+        description: 'Read one card.',
+        parameters: [{ name: 'id', description: 'the card id (its directory name).' }],
+        returns: 'the card with journal-derived current state.',
+      },
+    ],
+  },
+  {
     key: 'directoryPicker',
     summary: 'Abstract directory-picking service.',
     description: 'Abstract directory-picking service. Subclass, implement `capability()`, and load the subclass as a plugin — it registers as `ctx.directoryPicker` (one implementation per context; loading a second throws, cordis\' standard duplicate-service behavior). The capability object must be stable for the service lifetime: consumers may capture it across calls.',
@@ -3022,6 +3041,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CancelOptions {\n    keepInbox?: boolean | undefined;\n}',
   },
   {
+    name: 'CardFilter',
+    declaration: 'export interface CardFilter {\n    stage?: CardLocation;\n}',
+  },
+  {
+    name: 'CardLocation',
+    declaration: 'export type CardLocation = DevStage | \'blocked\';',
+  },
+  {
     name: 'ClientResponse',
     declaration: 'export interface ClientResponse {\n    type: \'client-response\';\n    rpcId: RpcId;\n    result: RpcResult<unknown>;\n}',
   },
@@ -3224,6 +3251,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CredentialRef',
     declaration: 'export type CredentialRef = Branded<\'CredentialRef\'>;',
+  },
+  {
+    name: 'DevCard',
+    declaration: 'export interface DevCard {\n    id: DevflowCardId;\n    title: string;\n    stage: CardLocation;\n    stageRevision: number;\n    blockedFrom?: DevStage;\n    body: string;\n    path: string;\n    artifacts: string[];\n}',
+  },
+  {
+    name: 'DevflowCardId',
+    declaration: 'export type DevflowCardId = Branded<\'DevflowCardId\'>;',
+  },
+  {
+    name: 'DevStage',
+    declaration: 'export type DevStage = \'draft\' | \'designing\' | \'ready\' | \'developing\' | \'reviewing\' | \'testing\' | \'done\';',
   },
   {
     name: 'DiffCallView',

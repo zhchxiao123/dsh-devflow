@@ -373,6 +373,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Folds revisioned objective state from the session log and keeps live continuation activation process-local.',
   },
   {
+    key: 'devflow',
+    pkg: 'devflow',
+    title: 'File-backed task-card seam',
+    mode: 'seam',
+    implementations: ['devflow-filesystem'],
+    consumers: ['tool-devflow'],
+    note: 'Journal-authoritative task cards moving through a fixed development pipeline; read side only until the write-path PRD slice lands.',
+  },
+  {
     key: 'e2b',
     pkg: 'e2b',
     title: 'E2B sandbox lifecycle owner',

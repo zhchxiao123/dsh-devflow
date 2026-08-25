@@ -144,17 +144,7 @@ Docs accompany every code change: update affected README and JSDoc contracts tog
 
 ## Agent skills
 
-### Issue tracker
-
-Issues are local markdown files under `.scratch/<feature>/`; PRDs published by planning skills live in `.agents/prd/`. No remote tracker or PR triage surface. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-The five canonical triage roles use their default strings (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) in issue frontmatter. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context. Domain language lives in `docs/glossary.md` (with `docs/architecture.md`); decisions live in `.agents/notes/` and `docs/postmortem/` — no separate `CONTEXT.md` or `docs/adr/`. See `docs/agents/domain.md`.
+Skill configuration lives in `docs/agents/`: [issue tracker](docs/agents/issue-tracker.md), [triage labels](docs/agents/triage-labels.md), [domain docs](docs/agents/domain.md).
 
 ## Editing these instructions
 

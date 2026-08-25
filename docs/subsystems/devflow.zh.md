@@ -1,0 +1,123 @@
+# Devflow 任务卡
+
+[English](devflow.md) | 中文
+
+文件任务卡缝及其消费者共享的类型。[devflow Agent Note](../../.agents/notes/implemented/feature/2026-08-25-devflow-file-based-task-cards.zh.md) 拥有缝的决策；本页记录 [`packages/devflow/devflow/src/types.ts`](../../packages/devflow/devflow/src/types.ts) 中的确切字段与变体。
+
+## 身份与阶段
+
+`DevflowCardId` 是等于卡片目录名（`<seq>-<slug>`，创建后不变）的 [branded id](core.zh.md#branded-ids)。`DevStage` 是闭合的流水线联合；`blocked` 是旁路位置而非阶段，blocked 的卡记住被打断的阶段。
+
+```ts type-equiv
+type DevStage =
+  | 'draft'
+  | 'designing'
+  | 'ready'
+  | 'developing'
+  | 'reviewing'
+  | 'testing'
+  | 'done'
+type CardLocation = DevStage | 'blocked'
+```
+
+## Journal 条目
+
+追加式 journal 是权威的卡片历史；卡片文件的 frontmatter 是可重建的投影。`decodeJournalEntry` 在持久化边界校验每个已解析的行，`foldJournal` 强制 revision 从 1 连续、`created` 必须且只能是首条、transition 必须从当前位置出发、blocked 精确恢复。
+
+```ts type-equiv
+type DevActor =
+  | { kind: 'human'; name?: string }
+  | { kind: 'agent'; session?: string }
+  | { kind: 'command'; name?: string }
+interface JournalCreated {
+  rev: number
+  at: string
+  type: 'created'
+  by: DevActor
+}
+interface JournalTransition {
+  rev: number
+  at: string
+  type: 'transition'
+  from: CardLocation
+  to: CardLocation
+  by?: DevActor
+  reason?: string
+}
+interface JournalArtifact {
+  rev: number
+  at: string
+  type: 'artifact'
+  path: string
+  stage: DevStage
+}
+type DevflowJournalEntry = JournalCreated | JournalTransition | JournalArtifact
+```
+
+## 读值
+
+```ts type-equiv
+interface DevCard {
+  id: DevflowCardId
+  /** Human title from the card file's frontmatter. */
+  title: string
+  /** Current location derived from the journal, never from the frontmatter projection. */
+  stage: CardLocation
+  /** Revision of the last journal entry; optimistic-concurrency token for transitions. */
+  stageRevision: number
+  /** The stage a `blocked` card returns to on recovery; absent unless `stage` is `blocked`. */
+  blockedFrom?: DevStage
+  /** Markdown body of the card file below its frontmatter. */
+  body: string
+  /** Display path of the card file. */
+  path: string
+  /** Artifact paths registered in the journal, in registration order. */
+  artifacts: string[]
+}
+interface CardFilter {
+  /** Only cards currently at this location. */
+  stage?: CardLocation
+}
+```
+
+## 服务行为
+
+抽象的 [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition 规定 journal 权威的 `list`/`read`：journal 非法则读取 fail-loud，投影漂移告警并覆盖；[`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) 是文件 Service Provider，[`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.zh.md) 是模型侧 Consumer。写路径（流转、租约、`devflow/transition` waterfall）随 PRD 的后续切片落地。
+
+<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
+
+<a id="cordis-surface"></a>
+
+## Cordis API
+
+Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxdevflow--devflowstore-abstract-seam"></a>
+
+### `ctx.devflow` — `DevflowStore` (abstract seam)
+
+Abstract task-card store registered as `ctx.devflow` (one implementation per context; loading a second throws, cordis' standard duplicate-service behavior). Subclass, implement the abstract methods, and load the subclass as a plugin.
+
+Implementations must honor these read-side semantics:
+
+- Current state comes from journal replay (foldJournal); the card file's frontmatter is a projection. On disagreement the journal wins and the drift is warned, never silently adopted.
+- A structurally invalid journal fails the read loudly, naming the file and line; a card is never silently skipped.
+
+```ts cordis-catalog
+/**
+ * List the cards in the active set.
+ * @param filter - optional narrowing; omitted lists every card.
+ * @returns cards ordered by id.
+ */
+abstract list(filter?: CardFilter): Promise<DevCard[]>
+
+/**
+ * Read one card.
+ * @param id - the card id (its directory name).
+ * @returns the card with journal-derived current state.
+ */
+abstract read(id: DevflowCardId): Promise<DevCard>
+```
+
+Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)
+<!-- END GENERATED cordis-surface -->

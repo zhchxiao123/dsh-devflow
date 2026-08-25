@@ -1,5 +1,7 @@
 # Triage labels
 
+English | [中文](triage-labels.zh.md)
+
 Label strings used by the `triage` skill (and read by `to-issues`, `to-prd`, `qa`) in local issue frontmatter. All five roles use their default strings; there is no legacy vocabulary to map.
 
 | Role | String | Meaning |

@@ -1,5 +1,7 @@
 # Issue tracker
 
+English | [中文](issue-tracker.zh.md)
+
 Issues for this repo are local markdown files, not GitHub Issues. The `gh` CLI is unauthenticated in the working containers and `origin` points at the real upstream repository, so skills must never create remote issues or PRs to track work.
 
 ## Where issues live

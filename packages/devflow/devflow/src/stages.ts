@@ -1,0 +1,51 @@
+/**
+ * Runtime stage vocabulary: the ordered stage list, location narrowing, and the
+ * card-id factory. Kept beside the type-only module so `types.ts` stays free of
+ * runtime code.
+ * @module @deepseek-ai/dsh-devflow/src/stages
+ */
+
+import type { Branded } from '@deepseek-ai/dsh-brand'
+import type { CardLocation, DevStage } from './types.ts'
+
+/** Opaque id of one task card; equals the card's directory name and never changes. */
+export type DevflowCardId = Branded<'DevflowCardId'>
+
+/** The pipeline stages in flow order; `blocked` is a bypass, not a member. */
+export const DEV_STAGES = [
+  'draft',
+  'designing',
+  'ready',
+  'developing',
+  'reviewing',
+  'testing',
+  'done',
+] as const satisfies readonly DevStage[]
+
+/**
+ * Narrow an unknown value to a pipeline stage.
+ * @param value - the candidate value.
+ * @returns `true` when `value` is one of {@link DEV_STAGES}.
+ */
+export function isDevStage(value: unknown): value is DevStage {
+  return typeof value === 'string' && (DEV_STAGES as readonly string[]).includes(value)
+}
+
+/**
+ * Narrow an unknown value to a card location (a stage or `blocked`).
+ * @param value - the candidate value.
+ * @returns `true` when `value` is a stage or the `blocked` bypass.
+ */
+export function isCardLocation(value: unknown): value is CardLocation {
+  return value === 'blocked' || isDevStage(value)
+}
+
+/**
+ * Brand a raw string as a {@link DevflowCardId}. The id equals the card's
+ * directory name; construction lives here because this package owns the brand.
+ * @param value - the card directory name.
+ * @returns the branded id.
+ */
+export function DevflowCardId(value: string): DevflowCardId {
+  return value as DevflowCardId
+}
