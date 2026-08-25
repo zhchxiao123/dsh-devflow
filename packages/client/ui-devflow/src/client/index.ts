@@ -30,8 +30,13 @@ export type { DevflowBoardActionProps, DevflowBoardInjected } from './DevflowBoa
 export { createBoardSource } from './board.ts'
 export type { DevflowBoardSnapshot, DevflowBoardSource } from './board.ts'
 
-/** Required services for locale registration, the Remote fetch, and the header-slot contribution. */
-export const inject = ['sessions', 'slots', 'locale', 'remote']
+/**
+ * Required services for locale registration, the Remote fetch, and the
+ * header-slot contribution. `remote.devflow` is the mounted namespace
+ * sub-service: depending on it defers activation until the Remote assembly
+ * mounted the devflow contribution, so the activation fetch cannot race it.
+ */
+export const inject = ['sessions', 'slots', 'locale', 'remote', 'remote.devflow']
 
 /**
  * Client plugin body: register the dictionaries, wire the board fetches, and

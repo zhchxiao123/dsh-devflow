@@ -43,18 +43,20 @@ async function bench(listResult: () => unknown): Promise<Bench> {
   } as never, () => null)
   ctx.provide('sessions', {})
   ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
-  ctx.provide('remote', {
-    devflow: {
-      list: () => {
-        state.listCalls += 1
-        return Promise.resolve(listResult())
-      },
+  const devflowNamespace = {
+    list: () => {
+      state.listCalls += 1
+      return Promise.resolve(listResult())
     },
+  }
+  ctx.provide('remote', {
+    devflow: devflowNamespace,
     $on: (_event: string, listener: () => void) => {
       state.listeners.push(listener)
       return () => {}
     },
   } as never)
+  ctx.provide('remote.devflow', devflowNamespace as never)
   ctx.provide('settingsScope', { bind: () => stubSettingsScope().scope } as never)
   await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
   ctx.locale.setLocale('zh')
@@ -64,8 +66,8 @@ async function bench(listResult: () => unknown): Promise<Bench> {
 }
 
 describe('ui-devflow browser half', () => {
-  it('declares the services it binds', () => {
-    expect(inject).toEqual(['sessions', 'slots', 'locale', 'remote'])
+  it('declares the services it binds, including the mounted devflow namespace', () => {
+    expect(inject).toEqual(['sessions', 'slots', 'locale', 'remote', 'remote.devflow'])
   })
 
   it('registers the header action, and fiber teardown removes it (HMR safety)', async () => {
