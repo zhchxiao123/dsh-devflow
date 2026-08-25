@@ -251,6 +251,58 @@ describe('FilesystemDevflowStore transitions', () => {
   })
 })
 
+describe('FilesystemDevflowStore artifacts', () => {
+  it('registers an artifact against the current stage and rejects stale or terminal cards', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-devflow-tr-'))
+    await writeCard('0014-n', [
+      CREATED,
+      '{"rev":2,"at":"t","type":"transition","from":"draft","to":"designing"}',
+    ])
+    const store = await boot()
+    const id = DevflowCardId('0014-n')
+
+    const stale = await store.attachArtifact({ id, path: 'artifacts/design.md', expectedRevision: 1, by: HUMAN })
+    expect(stale).toMatchObject({ ok: false, code: 'revision-mismatch' })
+
+    const attached = await store.attachArtifact({ id, path: 'artifacts/design.md', expectedRevision: 2, by: AGENT })
+    expect(attached.ok).toBe(true)
+    const card = (attached as Extract<Awaited<ReturnType<typeof store.attachArtifact>>, { ok: true }>).card
+    expect(card).toMatchObject({ stage: 'designing', stageRevision: 3, artifacts: ['artifacts/design.md'] })
+    const journal = await readFile(join(root, 'tasks', '0014-n', 'journal.jsonl'), 'utf8')
+    expect(journal).toContain('"type":"artifact"')
+    expect(journal).toContain('"by":{"kind":"agent"')
+    const projected = await readFile(join(root, 'tasks', '0014-n', 'card.md'), 'utf8')
+    expect(projected).toContain('stageRevision: 3')
+
+    expect((await move(store, '0014-n', 'blocked' as never, 3, { reason: 'pause' })).ok).toBe(true)
+    const blocked = await store.attachArtifact({ id, path: 'artifacts/late.md', expectedRevision: 4, by: HUMAN })
+    expect(blocked).toMatchObject({ ok: false, code: 'illegal-edge' })
+    expect((blocked as { message: string }).message).toContain('while "blocked"')
+  })
+
+  it('rejects registration on a done card', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-devflow-tr-'))
+    await writeCard('0015-o', [
+      CREATED,
+      '{"rev":2,"at":"t","type":"transition","from":"draft","to":"designing"}',
+      '{"rev":3,"at":"t","type":"transition","from":"designing","to":"ready"}',
+      '{"rev":4,"at":"t","type":"transition","from":"ready","to":"developing"}',
+      '{"rev":5,"at":"t","type":"transition","from":"developing","to":"reviewing"}',
+      '{"rev":6,"at":"t","type":"transition","from":"reviewing","to":"testing"}',
+      '{"rev":7,"at":"t","type":"transition","from":"testing","to":"done"}',
+    ])
+    const store = await boot()
+    const result = await store.attachArtifact({
+      id: DevflowCardId('0015-o'),
+      path: 'artifacts/postmortem.md',
+      expectedRevision: 7,
+      by: HUMAN,
+    })
+    expect(result).toMatchObject({ ok: false, code: 'illegal-edge' })
+    expect((result as { message: string }).message).toContain('while "done"')
+  })
+})
+
 describe('FilesystemDevflowStore claims', () => {
   it('grants an exclusive lease, reports the holder, and releases idempotently', async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-devflow-tr-'))

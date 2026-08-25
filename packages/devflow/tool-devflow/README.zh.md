@@ -8,7 +8,7 @@
 
 `devflow_list({ stage? })` 返回 `{ cards }`——每张卡的 id、标题、当前阶段与 `stageRevision`，按 id 排序；`stage` 收窄到一个位置（流水线阶段或 `blocked`）。`devflow_show({ id })` 返回卡片标题、阶段、`stageRevision`、可选的 `blockedFrom`、卡片文件路径、已登记产物与完整 Markdown 正文。
 
-变更类工具要求归属的 agent 会话（非 agent 调用者在产生任何副作用前被拒绝）。`devflow_transition({ id, to, expectedRevision, reason? })` 解析并提交一次移动；过期的 revision、非法边或策略否决以携带缝的稳定消息的工具错误返回。`devflow_take({ id, expectedRevision })` 取得卡片独占租约并将其从 `ready -> developing`；移动失败会在拒绝到达模型前释放租约，因此失败的 take 无副作用。每次已提交的移动向调用 agent 的 Session 追加一条 `devflow/transition` 事件（`.devflow` journal 仍是权威；该事件是会话侧痕迹）。
+变更类工具要求归属的 agent 会话（非 agent 调用者在产生任何副作用前被拒绝）。`devflow_transition({ id, to, expectedRevision, reason? })` 解析并提交一次移动；过期的 revision、非法边、缺失的打回理由或策略否决以携带缝的稳定消息的工具错误返回。`devflow_take({ id, expectedRevision })` 取得卡片独占租约并将其从 `ready -> developing`；移动失败会在拒绝到达模型前释放租约，因此失败的 take 无副作用。`devflow_attach_artifact({ id, path, expectedRevision })` 按当前阶段把阶段产物的路径记入卡片历史。每次已提交的移动向调用 agent 的 Session 追加一条 `devflow/transition` 事件（`.devflow` journal 仍是权威；该事件是会话侧痕迹）。
 
 ## 渲染意图
 
@@ -34,4 +34,3 @@
 
 - **无编辑器跟随定位** — 呈现器是调用参数的纯函数，而卡片路径是 Provider 的部署状态，所以 `presentCall` 无法指名卡片文件；show 的结果值以 `path` 字段代替。
 - **工具不为已取租约心跳** — `devflow_take` 只认领不做后台心跳，租约过期策略（随阶段驱动切片到来）会把长时间的 take 视为过期。
-- **无产物登记工具** — `devflow_attach_artifact` 随门禁切片到来。

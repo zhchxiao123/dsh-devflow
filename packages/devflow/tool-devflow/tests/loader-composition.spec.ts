@@ -245,15 +245,63 @@ describe('tool-devflow real Loader composition through cordis.yml', () => {
       expect(stale.isError).toBe(true)
       expect(stale.text).toContain('at revision 5, not the expected 4')
 
+      // Rework edges require a recorded reason; the rejection is the executor's.
+      const bareRework = await execute(
+        ctx,
+        'devflow_transition',
+        { id: '0044-ready-card', to: 'developing', expectedRevision: 5 },
+        owner,
+      )
+      expect(bareRework.isError).toBe(true)
+      expect(bareRework.text).toContain('requires a reason')
+
+      const rework = await execute(
+        ctx,
+        'devflow_transition',
+        { id: '0044-ready-card', to: 'developing', expectedRevision: 5, reason: 'review found gaps' },
+        owner,
+      )
+      expect(rework.isError).toBe(false)
+
+      const attach = await execute(
+        ctx,
+        'devflow_attach_artifact',
+        { id: '0044-ready-card', path: 'artifacts/review.md', expectedRevision: 6 },
+        owner,
+      )
+      expect(attach.isError).toBe(false)
+      expect(attach.text).toContain('Registered artifacts/review.md on card 0044-ready-card at developing (rev 7)')
+
+      const staleAttach = await execute(
+        ctx,
+        'devflow_attach_artifact',
+        { id: '0044-ready-card', path: 'artifacts/dup.md', expectedRevision: 6 },
+        owner,
+      )
+      expect(staleAttach.isError).toBe(true)
+      expect(staleAttach.text).toContain('at revision 7, not the expected 6')
+      expect(ctx.tools.get('devflow_attach_artifact')?.presentCall?.({ id: 'x', path: 'artifacts/a.md', expectedRevision: 2 })).toEqual({
+        card: 'generic',
+        title: 'Register artifact artifacts/a.md on x',
+        kind: 'edit',
+        rawInput: { id: 'x', path: 'artifacts/a.md' },
+      })
+      const journalText = await readFile(join(devflowRoot, 'tasks', '0044-ready-card', 'journal.jsonl'), 'utf8')
+      expect(journalText).toContain('"type":"artifact"')
+      expect(journalText).toContain('review found gaps')
+      const shown = await execute(ctx, 'devflow_show', { id: '0044-ready-card' }, owner)
+      expect(shown.isError).toBe(false)
+
       const recorded = owner.session.events.filter(event => event.type === 'devflow/transition')
       expect(recorded.map(event => event.data)).toEqual([
         { id: '0044-ready-card', from: 'ready', to: 'developing', revision: 4 },
         { id: '0044-ready-card', from: 'developing', to: 'reviewing', revision: 5, reason: 'work finished' },
+        { id: '0044-ready-card', from: 'reviewing', to: 'developing', revision: 6, reason: 'review found gaps' },
       ])
 
       // The journal is replayable authority: a fresh read agrees with the tools.
       const show = await execute(ctx, 'devflow_show', { id: '0044-ready-card' }, owner)
-      expect(show.text).toContain('[reviewing] Ready work (rev 5)')
+      expect(show.text).toContain('[developing] Ready work (rev 7)')
 
       // A take whose move is rejected releases the fresh lease before erroring.
       await writeCard(

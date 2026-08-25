@@ -78,3 +78,14 @@ export function isLegalTransition(from: CardLocation, to: CardLocation, blockedF
   if (to === 'blocked') return from !== 'done'
   return FLOW[from].includes(to)
 }
+
+/**
+ * Whether a legal edge moves the card backwards (a rework). Rework edges
+ * require a recorded `reason` so the next holder knows what to fix.
+ * @param from - the departing location.
+ * @param to - the target location.
+ * @returns `true` for `reviewing -> developing` and `testing -> developing`.
+ */
+export function isReworkEdge(from: CardLocation, to: CardLocation): boolean {
+  return to === 'developing' && (from === 'reviewing' || from === 'testing')
+}

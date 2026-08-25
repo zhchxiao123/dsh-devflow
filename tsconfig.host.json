@@ -179,6 +179,7 @@
     { "path": "./packages/goal/command-goal" },
     { "path": "./packages/devflow/devflow" },
     { "path": "./packages/devflow/devflow-filesystem" },
+    { "path": "./packages/devflow/devflow-gates" },
     { "path": "./packages/devflow/tool-devflow" },
     { "path": "./packages/feedback/command-feedback" },
     { "path": "./packages/schedule/schedule" },

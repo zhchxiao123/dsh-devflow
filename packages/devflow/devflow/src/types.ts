@@ -61,6 +61,7 @@ export interface JournalArtifact {
   type: 'artifact'
   path: string
   stage: DevStage
+  by?: DevActor
 }
 
 /** The journal entry union; the discriminant is `type`. */
@@ -110,13 +111,22 @@ export interface TransitionSpec extends TransitionRequest {
   at: string
 }
 
+/**
+ * The complete attempt the `devflow/transition` waterfall decides on: the
+ * resolved spec plus the departure location the store derived from the
+ * journal. Policy listeners key gate rules on the `from -> to` edge.
+ */
+export interface TransitionAttempt extends TransitionSpec {
+  from: CardLocation
+}
+
 /** Decision value of the `devflow/transition` waterfall; not calling `next()` vetoes. */
 export type TransitionDecision =
   | { allowed: true }
   | { allowed: false; reason: string }
 
 /** Stable rejection codes of {@link TransitionResult}; the discriminant is `code`. */
-export type TransitionRejectionCode = 'revision-mismatch' | 'illegal-edge' | 'vetoed'
+export type TransitionRejectionCode = 'revision-mismatch' | 'illegal-edge' | 'reason-required' | 'vetoed'
 
 /**
  * Transition outcome. Domain rejections resolve with `ok: false` and a stable
@@ -126,6 +136,21 @@ export type TransitionRejectionCode = 'revision-mismatch' | 'illegal-edge' | 've
 export type TransitionResult =
   | { ok: true; card: DevCard; from: CardLocation }
   | { ok: false; code: TransitionRejectionCode; message: string }
+
+/** Caller view of one artifact registration against the card's current stage. */
+export interface ArtifactRequest {
+  id: DevflowCardId
+  /** Artifact path relative to the card directory, e.g. `artifacts/design.md`. */
+  path: string
+  /** Optimistic-concurrency token: the `stageRevision` the caller last observed. */
+  expectedRevision: number
+  by: DevActor
+}
+
+/** Artifact-registration outcome; domain rejections resolve like {@link TransitionResult}. */
+export type ArtifactResult =
+  | { ok: true; card: DevCard }
+  | { ok: false; code: 'revision-mismatch' | 'illegal-edge'; message: string }
 
 /** Claim outcome; a held lease resolves with the current holder instead of rejecting. */
 export type ClaimResult =

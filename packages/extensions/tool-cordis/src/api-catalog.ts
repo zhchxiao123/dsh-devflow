@@ -712,6 +712,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'id', description: 'the card to claim.' }, { name: 'owner', description: 'the prospective holder, recorded in the lease.' }],
         returns: 'the live handle, or the current holder when the lease is taken.',
       },
+      {
+        signature: 'abstract attachArtifact(request: ArtifactRequest): Promise<ArtifactResult>',
+        description: 'Register a stage deliverable in the card\'s journal against its current stage. A blocked card cannot register artifacts, and the revision check mirrors transition.',
+        parameters: [{ name: 'request', description: 'card, artifact path, expected revision, and actor.' }],
+        returns: 'the outcome; domain rejections resolve with `ok: false`.',
+      },
     ],
   },
   {
@@ -2613,10 +2619,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'devflow/transition',
     mode: 'waterfall',
-    signature: '\'devflow/transition\'(spec: TransitionSpec, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>',
+    signature: '\'devflow/transition\'(attempt: TransitionAttempt, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>',
     summary: 'Single-decision transition pipeline.',
     description: 'Single-decision transition pipeline. The store dispatches this after the revision and edge checks and before the journal commit; a policy listener that owns the decision returns `{ allowed: false, reason }` without calling `next()`, while an observing listener must delegate.',
-    parameters: [{ name: 'spec', description: 'the fully resolved transition about to commit.' }, { name: 'next', description: 'delegate to the remaining listeners, finally `{ allowed: true }`.' }],
+    parameters: [{ name: 'attempt', description: 'the resolved transition about to commit, including its departure location.' }, { name: 'next', description: 'delegate to the remaining listeners, finally `{ allowed: true }`.' }],
   },
   {
     name: 'domain/changed',
@@ -2953,6 +2959,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ApprovalService',
     declaration: 'export class ApprovalService extends Service {\n    static Config: z<Config>;\n    constructor(ctx: Context, public config: Config);\n    setPolicy(agent: Agent, policy: ApprovalPolicy): void;\n    async request(req: ApprovalRequest): Promise<ApprovalOutcome>;\n    overrideOf(session: Session): ApprovalPolicy | undefined;\n}',
+  },
+  {
+    name: 'ArtifactRequest',
+    declaration: 'export interface ArtifactRequest {\n    id: DevflowCardId;\n    path: string;\n    expectedRevision: number;\n    by: DevActor;\n}',
+  },
+  {
+    name: 'ArtifactResult',
+    declaration: 'export type ArtifactResult = {\n    ok: true;\n    card: DevCard;\n} | {\n    ok: false;\n    code: \'revision-mismatch\' | \'illegal-edge\';\n    message: string;\n};',
   },
   {
     name: 'AskUserQuestionAnswer',
@@ -4939,12 +4953,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolSchema {\n    name: string;\n    description: string;\n    parameters: Record<string, unknown>;\n}',
   },
   {
+    name: 'TransitionAttempt',
+    declaration: 'export interface TransitionAttempt extends TransitionSpec {\n    from: CardLocation;\n}',
+  },
+  {
     name: 'TransitionDecision',
     declaration: 'export type TransitionDecision = {\n    allowed: true;\n} | {\n    allowed: false;\n    reason: string;\n};',
   },
   {
     name: 'TransitionRejectionCode',
-    declaration: 'export type TransitionRejectionCode = \'revision-mismatch\' | \'illegal-edge\' | \'vetoed\';',
+    declaration: 'export type TransitionRejectionCode = \'revision-mismatch\' | \'illegal-edge\' | \'reason-required\' | \'vetoed\';',
   },
   {
     name: 'TransitionRequest',

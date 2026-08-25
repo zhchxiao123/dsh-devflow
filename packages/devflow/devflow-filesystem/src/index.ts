@@ -15,8 +15,10 @@ import { dirname, join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
-import DevflowStore, { decodeJournalEntry, DevflowCardId, foldJournal, isCardLocation, isLegalTransition } from '@deepseek-ai/dsh-devflow'
+import DevflowStore, { decodeJournalEntry, DevflowCardId, foldJournal, isCardLocation, isLegalTransition, isReworkEdge } from '@deepseek-ai/dsh-devflow'
 import type {
+  ArtifactRequest,
+  ArtifactResult,
   CardFilter,
   ClaimHandle,
   ClaimResult,
@@ -117,6 +119,50 @@ export class FilesystemDevflowStore extends DevflowStore {
     return { ok: true, handle }
   }
 
+  /**
+   * Register a stage deliverable under the card's in-process serialization.
+   * @param request - card, artifact path, expected revision, and actor.
+   * @returns the outcome; domain rejections resolve with `ok: false`.
+   */
+  attachArtifact(request: ArtifactRequest): Promise<ArtifactResult> {
+    return this.serialized(request.id, () => this.commitArtifact(request))
+  }
+
+  private async commitArtifact(request: ArtifactRequest): Promise<ArtifactResult> {
+    const current = await this.loadCard(request.id, { warnDrift: false })
+    if (request.expectedRevision !== current.stageRevision) {
+      return {
+        ok: false,
+        code: 'revision-mismatch',
+        message: `devflow: card ${request.id} is at revision ${current.stageRevision}, not the expected ${request.expectedRevision}; re-read the card and retry`,
+      }
+    }
+    if (current.stage === 'blocked' || current.stage === 'done') {
+      return {
+        ok: false,
+        code: 'illegal-edge',
+        message: `devflow: card ${request.id} cannot register an artifact while "${current.stage}"`,
+      }
+    }
+    const entry: DevflowJournalEntry = {
+      rev: current.stageRevision + 1,
+      at: new Date().toISOString(),
+      type: 'artifact',
+      path: request.path,
+      stage: current.stage,
+      by: request.by,
+    }
+    const journalPath = join(this.root, 'tasks', request.id, 'journal.jsonl')
+    await appendFile(journalPath, JSON.stringify(entry) + '\n')
+    const card: DevCard = {
+      ...current,
+      stageRevision: current.stageRevision + 1,
+      artifacts: [...current.artifacts, request.path],
+    }
+    await this.rewriteProjection(card)
+    return { ok: true, card }
+  }
+
   private async commitTransition(spec: TransitionSpec): Promise<TransitionResult> {
     const current = await this.loadCard(spec.id, { warnDrift: false })
     if (spec.expectedRevision !== current.stageRevision) {
@@ -133,9 +179,16 @@ export class FilesystemDevflowStore extends DevflowStore {
         message: `devflow: card ${spec.id} cannot move from "${current.stage}" to "${spec.to}"`,
       }
     }
+    if (isReworkEdge(current.stage, spec.to) && spec.reason === undefined) {
+      return {
+        ok: false,
+        code: 'reason-required',
+        message: `devflow: reworking card ${spec.id} from "${current.stage}" back to "${spec.to}" requires a reason so the next holder knows what to fix`,
+      }
+    }
     const decision = await this.ctx.waterfall(
       'devflow/transition',
-      spec,
+      { ...spec, from: current.stage },
       () => Promise.resolve<TransitionDecision>({ allowed: true }),
     )
     if (!decision.allowed) {

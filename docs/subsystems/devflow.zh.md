@@ -50,6 +50,7 @@ interface JournalArtifact {
   type: 'artifact'
   path: string
   stage: DevStage
+  by?: DevActor
 }
 type DevflowJournalEntry = JournalCreated | JournalTransition | JournalArtifact
 ```
@@ -82,7 +83,7 @@ interface CardFilter {
 
 ## 服务行为
 
-抽象的 [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition 规定 journal 权威的 `list`/`read`（journal 非法则读取 fail-loud，投影漂移告警并覆盖）、显式的 `resolve` request/spec 拆分、`transition` 管线（revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加作为唯一提交点 → 投影重写 → `devflow/stage-changed`）与独占 `claim` 租约。[`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) 是文件 Service Provider，[`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.zh.md) 是模型侧 Consumer。waterfall 上的门禁策略随 PRD 的后续切片落地。
+抽象的 [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition 规定 journal 权威的 `list`/`read`（journal 非法则读取 fail-loud，投影漂移告警并覆盖）、显式的 `resolve` request/spec 拆分、`transition` 管线（revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加作为唯一提交点 → 投影重写 → `devflow/stage-changed`）与独占 `claim` 租约。[`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) 是文件 Service Provider；[`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.zh.md) 是模型侧 Consumer，[`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.zh.md) 是 waterfall 上的命令门禁策略。人工审批门禁随 PRD 的后续切片落地。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -142,6 +143,15 @@ abstract transition(spec: TransitionSpec): Promise<TransitionResult>
  * @returns the live handle, or the current holder when the lease is taken.
  */
 abstract claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult>
+
+/**
+ * Register a stage deliverable in the card's journal against its current
+ * stage. A blocked card cannot register artifacts, and the revision check
+ * mirrors {@link transition}.
+ * @param request - card, artifact path, expected revision, and actor.
+ * @returns the outcome; domain rejections resolve with `ok: false`.
+ */
+abstract attachArtifact(request: ArtifactRequest): Promise<ArtifactResult>
 ```
 
 Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)
@@ -180,11 +190,11 @@ Single-decision transition pipeline. The store dispatches this after the revisio
  * revision and edge checks and before the journal commit; a policy
  * listener that owns the decision returns `{ allowed: false, reason }`
  * without calling `next()`, while an observing listener must delegate.
- * @param spec - the fully resolved transition about to commit.
+ * @param attempt - the resolved transition about to commit, including its departure location.
  * @param next - delegate to the remaining listeners, finally `{ allowed: true }`.
  * @mode waterfall
  */
-'devflow/transition'(spec: TransitionSpec, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
+'devflow/transition'(attempt: TransitionAttempt, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
 ```
 
 Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)

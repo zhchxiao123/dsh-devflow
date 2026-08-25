@@ -50,6 +50,7 @@ interface JournalArtifact {
   type: 'artifact'
   path: string
   stage: DevStage
+  by?: DevActor
 }
 type DevflowJournalEntry = JournalCreated | JournalTransition | JournalArtifact
 ```
@@ -82,7 +83,7 @@ interface CardFilter {
 
 ## Service behavior
 
-The abstract [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition specifies journal-authoritative `list`/`read` with fail-loud invalid journals and warn-and-override projection drift, the explicit `resolve` request/spec split, the `transition` pipeline (revision CAS → edge legality → the `devflow/transition` waterfall → journal append as the only commit point → projection rewrite → `devflow/stage-changed`), and the exclusive `claim` lease. [`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) is the file Service Provider and [`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.md) the model-facing Consumer. Gate policies on the waterfall land with the later PRD slices.
+The abstract [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition specifies journal-authoritative `list`/`read` with fail-loud invalid journals and warn-and-override projection drift, the explicit `resolve` request/spec split, the `transition` pipeline (revision CAS → edge legality → the `devflow/transition` waterfall → journal append as the only commit point → projection rewrite → `devflow/stage-changed`), and the exclusive `claim` lease. [`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) is the file Service Provider; [`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.md) is the model-facing Consumer and [`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.md) the command-gate policy on the waterfall. Human-approval gates land with the later PRD slices.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -142,6 +143,15 @@ abstract transition(spec: TransitionSpec): Promise<TransitionResult>
  * @returns the live handle, or the current holder when the lease is taken.
  */
 abstract claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult>
+
+/**
+ * Register a stage deliverable in the card's journal against its current
+ * stage. A blocked card cannot register artifacts, and the revision check
+ * mirrors {@link transition}.
+ * @param request - card, artifact path, expected revision, and actor.
+ * @returns the outcome; domain rejections resolve with `ok: false`.
+ */
+abstract attachArtifact(request: ArtifactRequest): Promise<ArtifactResult>
 ```
 
 Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)
@@ -180,11 +190,11 @@ Single-decision transition pipeline. The store dispatches this after the revisio
  * revision and edge checks and before the journal commit; a policy
  * listener that owns the decision returns `{ allowed: false, reason }`
  * without calling `next()`, while an observing listener must delegate.
- * @param spec - the fully resolved transition about to commit.
+ * @param attempt - the resolved transition about to commit, including its departure location.
  * @param next - delegate to the remaining listeners, finally `{ allowed: true }`.
  * @mode waterfall
  */
-'devflow/transition'(spec: TransitionSpec, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
+'devflow/transition'(attempt: TransitionAttempt, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
 ```
 
 Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)

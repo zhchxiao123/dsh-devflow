@@ -278,4 +278,64 @@ export function apply(ctx: Context): void {
       rawInput: { id: args.id, expectedRevision: args.expectedRevision },
     }),
   }))
+
+  ctx.tools.register(defineTool({
+    name: 'devflow_attach_artifact',
+    description:
+      'Register a stage deliverable on a devflow task card (e.g. artifacts/design.md) against '
+      + 'its current stage. Write the file first; this records its path in the card history. '
+      + 'Pass the `stageRevision` you last observed; rejected if the card changed since, '
+      + 'or if the card is blocked or done.',
+    parameters: {
+      id: { type: 'string', required: true, description: 'The card id, as listed by devflow_list.' },
+      path: {
+        type: 'string',
+        required: true,
+        description: 'Artifact path relative to the card directory, e.g. artifacts/design.md.',
+      },
+      expectedRevision: {
+        type: 'integer',
+        required: true,
+        description: 'The stageRevision you last observed for this card.',
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', required: true },
+          path: { type: 'string', required: true },
+          stage: { type: 'string', required: true, enum: [...LOCATIONS] },
+          stageRevision: { type: 'integer', required: true },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `Registered ${value.path} on card ${value.id} at ${value.stage} (rev ${value.stageRevision}).`,
+      }],
+    },
+    async execute(args, exec) {
+      const agent = requireAgent(exec)
+      const result = await ctx.devflow.attachArtifact({
+        id: DevflowCardId(args.id),
+        path: args.path,
+        expectedRevision: args.expectedRevision,
+        by: { kind: 'agent', session: agent.session.id },
+      })
+      if (!result.ok) throw new Error(result.message)
+      return {
+        id: result.card.id,
+        path: args.path,
+        stage: result.card.stage,
+        stageRevision: result.card.stageRevision,
+      }
+    },
+    presentCall: args => ({
+      card: 'generic',
+      title: `Register artifact ${args.path} on ${args.id}`,
+      kind: 'edit',
+      rawInput: { id: args.id, path: args.path },
+    }),
+  }))
 }

@@ -9,12 +9,15 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type {
+  ArtifactRequest,
+  ArtifactResult,
   CardFilter,
   CardLocation,
   ClaimResult,
   DevActor,
   DevCard,
   DevflowCardId,
+  TransitionAttempt,
   TransitionDecision,
   TransitionRequest,
   TransitionResult,
@@ -22,7 +25,7 @@ import type {
 } from './types.ts'
 
 export type * from './types.ts'
-export { DEV_STAGES, DevflowCardId, isCardLocation, isDevStage, isLegalTransition } from './stages.ts'
+export { DEV_STAGES, DevflowCardId, isCardLocation, isDevStage, isLegalTransition, isReworkEdge } from './stages.ts'
 export { decodeJournalEntry, foldJournal } from './journal.ts'
 export type { JournalFoldState } from './journal.ts'
 
@@ -37,11 +40,11 @@ declare module '@deepseek-ai/cordis' {
      * revision and edge checks and before the journal commit; a policy
      * listener that owns the decision returns `{ allowed: false, reason }`
      * without calling `next()`, while an observing listener must delegate.
-     * @param spec - the fully resolved transition about to commit.
+     * @param attempt - the resolved transition about to commit, including its departure location.
      * @param next - delegate to the remaining listeners, finally `{ allowed: true }`.
      * @mode waterfall
      */
-    'devflow/transition'(spec: TransitionSpec, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
+    'devflow/transition'(attempt: TransitionAttempt, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
     /**
      * A card settled at a new location after a committed transition.
      * @mode emit
@@ -108,6 +111,15 @@ export abstract class DevflowStore extends Service {
    * @returns the live handle, or the current holder when the lease is taken.
    */
   abstract claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult>
+
+  /**
+   * Register a stage deliverable in the card's journal against its current
+   * stage. A blocked card cannot register artifacts, and the revision check
+   * mirrors {@link transition}.
+   * @param request - card, artifact path, expected revision, and actor.
+   * @returns the outcome; domain rejections resolve with `ok: false`.
+   */
+  abstract attachArtifact(request: ArtifactRequest): Promise<ArtifactResult>
 }
 
 export default DevflowStore

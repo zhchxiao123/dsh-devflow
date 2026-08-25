@@ -66,7 +66,14 @@ export function decodeJournalEntry(value: unknown): DevflowJournalEntry {
       if (!isDevStage(entry.stage)) {
         throw new Error(`artifact field "stage" must be one of ${DEV_STAGES.join(', ')}`)
       }
-      return { rev, at: entry.at, type: 'artifact', path: entry.path, stage: entry.stage }
+      return {
+        rev,
+        at: entry.at,
+        type: 'artifact',
+        path: entry.path,
+        stage: entry.stage,
+        ...entry.by !== undefined ? { by: decodeActor(entry.by) } : {},
+      }
     }
     default:
       throw new Error(`journal entry field "type" must be created, transition, or artifact (got ${JSON.stringify(entry.type)})`)

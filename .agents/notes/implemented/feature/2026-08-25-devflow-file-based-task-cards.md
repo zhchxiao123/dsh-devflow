@@ -14,7 +14,8 @@ A new capability seam `ctx.devflow` in `packages/devflow/`, three roles from the
 
 - `dsh-devflow` (Service Definition) owns the vocabulary — `DevCard`, the closed `DevStage` union (`draft | designing | ready | developing | reviewing | testing | done`, with `blocked` as a bypass location that remembers its origin stage), branded `DevflowCardId`, the journal entry union — plus the journal decode/replay every consumer shares and the abstract `DevflowStore`.
 - `dsh-devflow-filesystem` (Service Provider) maps cards to `<root>/tasks/<id>/` directories: `card.md` (YAML frontmatter projection + Markdown body) and append-only `journal.jsonl`.
-- `dsh-tool-devflow` (Consumer) registers the read tools `devflow_list` / `devflow_show`.
+- `dsh-tool-devflow` (Consumer) registers the model-facing tools: reads (`devflow_list` / `devflow_show`), lease-taking and revision-checked moves (`devflow_take` / `devflow_transition`), and artifact registration (`devflow_attach_artifact`).
+- `dsh-devflow-gates` (policy Consumer) runs deployment-configured gate commands on the `devflow/transition` waterfall through `ctx.shell`; a failing command vetoes before the commit with a bounded output summary. Gate commands live only in configuration (global per-edge lists plus per-card-id overrides), never in card files, so a developing agent cannot rewrite its own gates.
 
 The journal is the authority and the frontmatter a projection: reads replay the journal (`foldJournal` enforces contiguous revisions, created-first, current-location departures, and exact blocked recovery), a structurally invalid journal fails the read loudly naming file and line, and projection drift is warned and overridden. This mirrors the session log's event-sourcing posture, so later slices can log agent-driven transitions with "model-visible ⟺ logged" intact.
 
