@@ -1,6 +1,7 @@
 ---
 title: 'devflow 读路径 tracer：文件模型 + seam 骨架 + list/show 工具'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-25
 prd: .agents/prd/2026-08-25-devflow-file-based-dev-state.md
 ---
@@ -29,3 +30,10 @@ PRD：`.agents/prd/2026-08-25-devflow-file-based-dev-state.md`
 ## Blocked by
 
 None - can start immediately
+
+## Resolution
+
+Shipped in commit 7319c5ce57 (branch worktree-devflow-prd). All acceptance criteria met, with two recorded adaptations:
+- The tools' render intent is `generic`/`read`, but `presentCall` carries no `locations`: presenters are pure functions of call arguments and the card path is provider deployment state; the result value carries `path` instead (documented under the package's Known Limitations).
+- The package invariant is an explained empty installer rather than a journal-rev event check: the repository's dead-vocabulary gate forbids declaring `devflow/*` events before their first dispatcher, so the stage-changed revision invariant moves to slice 002 with the write path.
+Verified: 44 package tests (unit + REAL Loader composition), per-file coverage thresholds, scoped typecheck/lint, and the doc-sync gates touched by the change (tool catalog, cordis catalog, doc graphs, module graph, translation pairing, budgets).
