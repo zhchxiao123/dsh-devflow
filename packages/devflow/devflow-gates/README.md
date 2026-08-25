@@ -8,6 +8,10 @@ Command gate policies on the [`devflow/transition`](../devflow/README.md) waterf
 
 For an attempt on edge `from->to`, the guarding commands are `cards[<card id>][edge]` when present, else `edges[edge]`, else none (an ungated edge delegates untouched). Commands run in order through `ctx.shell.resolve`/`run` with the executor's defaults; the first non-zero exit (or kill) vetoes without running later commands, carrying `gate command failed: <command> (exit N | killed): <stderr+stdout summary>` truncated at `maxFailureOutputChars`. All-green gates delegate to the remaining waterfall listeners.
 
+## Human approvals
+
+An edge listed in `approvals` additionally requires a one-shot human decision after its commands pass, answered over the interaction plane (`ctx.approval`) — never through the model conversation, because the gate exists to check the agent. The approval request routes to the initiating agent's answerers (`attempt.by.session` resolved through `ctx.agents`); an approved move carries `gate: { approvedBy: { kind: 'human' } }` in its journal entry, and a rejected or withdrawn question vetoes without side effects. When no responder is reachable — a non-agent initiator, no composed approval service, or the seam's fail-closed `unavailable` — the move is vetoed and the card is parked `blocked` (`awaiting human approval for <edge>`, actor `command devflow-gates`) so an unattended run exits cleanly; a human recovers the card to its interrupted stage and re-attempts the move.
+
 ## Config
 
 ```yaml
@@ -26,6 +30,7 @@ For an attempt on edge `from->to`, the guarding commands are `cards[<card id>][e
 |---|---|---|
 | `edges` | `{}` | Global gate commands per `from->to` edge. |
 | `cards` | `{}` | Per-card overrides replacing the global list for that edge. |
+| `approvals` | `[]` | Edges requiring a one-shot human approval after their commands pass. |
 | `maxFailureOutputChars` | `2000` | Character cap for the failure-output summary in a veto reason. |
 
 An edge key not of the form `<from>-><to>` with known location names fails the load.
@@ -40,5 +45,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **No human-approval gates yet** — this plugin runs commands only; approval edges over `ctx.interaction` arrive with the next PRD slice.
+- **Approvals need a live initiating agent** — the approval seam is agent-scoped, so a human- or command-initiated move on an approval edge always takes the parked-blocked path; the `/devflow` intervention command (a later slice) is the deterministic bypass.
 - **Gate commands run with the executor's default working directory and timeout** — per-edge cwd/timeout overrides wait for a consumer that needs them.

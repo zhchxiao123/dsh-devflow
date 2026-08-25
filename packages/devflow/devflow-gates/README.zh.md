@@ -8,6 +8,10 @@
 
 对边 `from->to` 的一次尝试，守卫命令为存在时的 `cards[<卡片 id>][edge]`，否则 `edges[edge]`，否则无（无门禁的边原样委派）。命令按序经 `ctx.shell.resolve`/`run` 以执行器默认值运行；第一个非零退出（或被杀）即否决且不再运行后续命令，携带 `gate command failed: <command> (exit N | killed): <stderr+stdout 摘要>`，按 `maxFailureOutputChars` 截断。全绿门禁委派给其余 waterfall 监听器。
 
+## 人工审批
+
+列入 `approvals` 的边在其命令通过后额外要求一次一次性人工决定，经交互面（`ctx.approval`）应答——绝不经过模型对话，因为门禁的存在就是为了检查 agent。审批请求路由到发起 agent 的应答者（`attempt.by.session` 经 `ctx.agents` 解析）；获批的移动在其 journal 条目携带 `gate: { approvedBy: { kind: 'human' } }`，被拒绝或撤回的提问否决且无副作用。无可达应答者时——非 agent 发起者、未组合 approval 服务、或缝 fail-closed 的 `unavailable`——移动被否决且卡片停驻 `blocked`（`awaiting human approval for <edge>`，actor 为 `command devflow-gates`），使无人值守运行干净退出；人恢复卡片到被打断的阶段后重新尝试移动。
+
 ## 配置
 
 ```yaml
@@ -26,6 +30,7 @@
 |---|---|---|
 | `edges` | `{}` | 按 `from->to` 边的全局门禁命令。 |
 | `cards` | `{}` | 按卡片覆盖，替换该边的全局列表。 |
+| `approvals` | `[]` | 命令通过后还需一次性人工审批的边。 |
 | `maxFailureOutputChars` | `2000` | 否决理由中失败输出摘要的字符上限。 |
 
 不是 `<from>-><to>` 形式或含未知位置名的边键使加载失败。
@@ -40,5 +45,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **尚无人工审批门禁** — 本插件只运行命令；经 `ctx.interaction` 的审批边随下一个 PRD 切片到来。
+- **审批需要活跃的发起 agent** — approval 缝是 agent 作用域的，人或命令发起的移动在审批边上总是走停驻 blocked 路径；`/devflow` 干预命令（后续切片）是确定性旁路。
 - **门禁命令以执行器默认工作目录与超时运行** — 按边的 cwd/超时覆盖等待有需要的消费者。

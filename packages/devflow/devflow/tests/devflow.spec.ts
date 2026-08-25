@@ -21,6 +21,8 @@ describe('decodeJournalEntry', () => {
       .toMatchObject({ type: 'artifact', path: 'artifacts/design.md' })
     expect(entry({ rev: 4, at: 't4', type: 'transition', from: 'designing', to: 'ready', by: { kind: 'command', name: 'devflow' } }))
       .toMatchObject({ by: { kind: 'command', name: 'devflow' } })
+    expect(entry({ rev: 5, at: 't5', type: 'transition', from: 'testing', to: 'done', gate: { approvedBy: { kind: 'human', name: 'byclaw' } } }))
+      .toMatchObject({ gate: { approvedBy: { kind: 'human', name: 'byclaw' } } })
   })
 
   it.each([
@@ -35,6 +37,8 @@ describe('decodeJournalEntry', () => {
     { label: 'empty optional string', value: { rev: 2, at: 't', type: 'transition', from: 'draft', to: 'designing', reason: '' }, message: '"reason" must be a non-empty string' },
     { label: 'bad artifact path', value: { rev: 2, at: 't', type: 'artifact', path: '', stage: 'designing' }, message: '"path" must be a non-empty string' },
     { label: 'bad artifact stage', value: { rev: 2, at: 't', type: 'artifact', path: 'a', stage: 'blocked' }, message: '"stage" must be one of' },
+    { label: 'non-object gate', value: { rev: 2, at: 't', type: 'transition', from: 'draft', to: 'designing', gate: 'human' }, message: '"gate" must be a JSON object' },
+    { label: 'gate without approvedBy', value: { rev: 2, at: 't', type: 'transition', from: 'draft', to: 'designing', gate: {} }, message: '"gate" requires "approvedBy"' },
   ])('rejects $label loudly', ({ value, message }) => {
     expect(() => entry(value as object)).toThrow(message)
   })

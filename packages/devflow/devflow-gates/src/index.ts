@@ -11,8 +11,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { isCardLocation } from '@deepseek-ai/dsh-devflow'
-import type { TransitionAttempt, TransitionDecision } from '@deepseek-ai/dsh-devflow'
+import type { DevActor, TransitionAttempt, TransitionDecision } from '@deepseek-ai/dsh-devflow'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { ShellRunResult } from '@deepseek-ai/dsh-shell'
+// Type-only: resolve the optional `ctx.agents` and `ctx.approval` lookups.
+import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-user-approval'
 
 export const name = 'devflow-gates'
 export const inject = ['shell']
@@ -23,6 +27,8 @@ export interface Config {
   edges?: Record<string, string[]>
   /** Per-card overrides: card id → edge → commands, replacing the global list for that edge. */
   cards?: Record<string, Record<string, string[]>>
+  /** Edges requiring a one-shot human approval (after the edge's commands pass). */
+  approvals?: string[]
   /** Character cap for the failure-output summary carried in a veto reason. */
   maxFailureOutputChars?: number
 }
@@ -31,6 +37,7 @@ export interface Config {
 export const Config: z<Config> = z.object({
   edges: z.dict(z.array(z.string())).default({}),
   cards: z.dict(z.dict(z.array(z.string()))).default({}),
+  approvals: z.array(z.string()).default([]),
   maxFailureOutputChars: z.number().default(2000),
 })
 
@@ -53,10 +60,12 @@ export function apply(ctx: Context, config: Config): void {
   if (!Number.isInteger(maxOutput) || maxOutput < 1) {
     throw new Error('devflow-gates: maxFailureOutputChars must be a positive integer')
   }
+  const approvals = new Set(config.approvals ?? [])
   for (const key of Object.keys(edges)) assertEdgeKey(key, 'edges')
   for (const [cardId, overrides] of Object.entries(cards)) {
     for (const key of Object.keys(overrides)) assertEdgeKey(key, `cards["${cardId}"]`)
   }
+  for (const key of approvals) assertEdgeKey(key, 'approvals')
 
   ctx.on('devflow/transition', async (attempt: TransitionAttempt, next: () => Promise<TransitionDecision>): Promise<TransitionDecision> => {
     const edge = `${attempt.from}->${attempt.to}`
@@ -70,7 +79,63 @@ export function apply(ctx: Context, config: Config): void {
         }
       }
     }
-    return await next()
+    if (!approvals.has(edge)) return await next()
+    return await approve(ctx, attempt, edge, next)
+  })
+}
+
+/**
+ * One-shot human approval over the interaction plane, answered outside the
+ * model conversation. Without a reachable responder — no live initiating
+ * agent, no composed approval service, or a fail-closed `unavailable` — the
+ * move is vetoed and the card is parked `blocked` so an unattended run exits
+ * cleanly and a human resumes it later.
+ */
+async function approve(
+  ctx: Context,
+  attempt: TransitionAttempt,
+  edge: string,
+  next: () => Promise<TransitionDecision>,
+): Promise<TransitionDecision> {
+  const reason = `devflow card ${attempt.id}: the ${edge} move requires human approval`
+  const approval = ctx.get('approval')
+  const agent = attempt.by.kind === 'agent' && attempt.by.session !== undefined
+    ? ctx.get('agents')?.get(SessionId(attempt.by.session))
+    : undefined
+  if (approval === undefined || agent === undefined) {
+    parkBlocked(ctx, attempt, edge)
+    return { allowed: false, reason: `${reason}, and no approval responder is reachable; the card is parked blocked until a human resumes it` }
+  }
+  const outcome = await approval.request({ agent, toolName: 'devflow_transition', reason })
+  if (outcome === 'allowed-once') {
+    const decision = await next()
+    if (!decision.allowed) return decision
+    return { ...decision, approvedBy: { kind: 'human' } satisfies DevActor }
+  }
+  if (outcome === 'unavailable') {
+    parkBlocked(ctx, attempt, edge)
+    return { allowed: false, reason: `${reason}, and no answerer is composed; the card is parked blocked until a human resumes it` }
+  }
+  return { allowed: false, reason: `${reason} and the human ${outcome === 'cancelled' ? 'withdrew the question' : 'rejected it'}` }
+}
+
+/** Queue the blocked parking move behind the vetoed transition's serialization; failure only warns. */
+function parkBlocked(ctx: Context, attempt: TransitionAttempt, edge: string): void {
+  const devflow = ctx.get('devflow')
+  /* v8 ignore next -- the waterfall only dispatches from a live devflow store. */
+  if (devflow === undefined) return
+  void devflow.transition(devflow.resolve({
+    id: attempt.id,
+    to: 'blocked',
+    expectedRevision: attempt.expectedRevision,
+    by: { kind: 'command', name: 'devflow-gates' },
+    reason: `awaiting human approval for ${edge}`,
+  })).then((parked) => {
+    if (!parked.ok) {
+      ctx.logger.warn(`devflow-gates: failed to park card ${attempt.id} blocked: ${parked.message}`)
+    }
+  }, (error: unknown) => {
+    ctx.logger.warn(`devflow-gates: failed to park card ${attempt.id} blocked: ${String(error)}`)
   })
 }
 

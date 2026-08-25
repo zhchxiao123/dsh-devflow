@@ -202,6 +202,7 @@ export class FilesystemDevflowStore extends DevflowStore {
       to: spec.to,
       by: spec.by,
       ...spec.reason !== undefined ? { reason: spec.reason } : {},
+      ...decision.approvedBy !== undefined ? { gate: { approvedBy: decision.approvedBy } } : {},
     }
     // The journal append is the only commit point: a failed write fails the
     // whole transition with no published state, and nothing after it can fail

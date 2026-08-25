@@ -43,6 +43,8 @@ interface JournalTransition {
   to: CardLocation
   by?: DevActor
   reason?: string
+  /** Gate facts attached by the transition waterfall, e.g. the human approval signature. */
+  gate?: { approvedBy: DevActor }
 }
 interface JournalArtifact {
   rev: number
@@ -83,7 +85,7 @@ interface CardFilter {
 
 ## Service behavior
 
-The abstract [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition specifies journal-authoritative `list`/`read` with fail-loud invalid journals and warn-and-override projection drift, the explicit `resolve` request/spec split, the `transition` pipeline (revision CAS → edge legality → the `devflow/transition` waterfall → journal append as the only commit point → projection rewrite → `devflow/stage-changed`), and the exclusive `claim` lease. [`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) is the file Service Provider; [`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.md) is the model-facing Consumer and [`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.md) the command-gate policy on the waterfall. Human-approval gates land with the later PRD slices.
+The abstract [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition specifies journal-authoritative `list`/`read` with fail-loud invalid journals and warn-and-override projection drift, the explicit `resolve` request/spec split, the `transition` pipeline (revision CAS → edge legality → the `devflow/transition` waterfall → journal append as the only commit point → projection rewrite → `devflow/stage-changed`), and the exclusive `claim` lease. [`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) is the file Service Provider; [`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.md) is the model-facing Consumer and [`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.md) the gate policy on the waterfall — command gates plus one-shot human approvals over the interaction plane, with unreachable-responder moves parked `blocked` for a human.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 

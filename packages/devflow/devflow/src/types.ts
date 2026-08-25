@@ -52,6 +52,8 @@ export interface JournalTransition {
   to: CardLocation
   by?: DevActor
   reason?: string
+  /** Gate facts attached by the transition waterfall, e.g. the human approval signature. */
+  gate?: { approvedBy: DevActor }
 }
 
 /** Registration of a stage deliverable produced under `artifacts/`. */
@@ -122,7 +124,11 @@ export interface TransitionAttempt extends TransitionSpec {
 
 /** Decision value of the `devflow/transition` waterfall; not calling `next()` vetoes. */
 export type TransitionDecision =
-  | { allowed: true }
+  | {
+    allowed: true
+    /** The human signature a policy listener collected; recorded as the journal entry's `gate.approvedBy`. */
+    approvedBy?: DevActor
+  }
   | { allowed: false; reason: string }
 
 /** Stable rejection codes of {@link TransitionResult}; the discriminant is `code`. */

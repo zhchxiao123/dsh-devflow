@@ -41,7 +41,7 @@ async function writeCard(devflowRoot: string, id: string): Promise<void> {
   ].join('\n') + '\n')
 }
 
-async function boot(devflowRoot: string, gateCommand: string): Promise<Context> {
+async function boot(devflowRoot: string, gateCommand: string, approvals = false): Promise<Context> {
   root = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-loader-'))
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
@@ -54,6 +54,7 @@ async function boot(devflowRoot: string, gateCommand: string): Promise<Context> 
     '  config:',
     '    edges:',
     `      'developing->reviewing': [${JSON.stringify(gateCommand)}]`,
+    ...approvals ? ['    approvals:', "      - 'developing->reviewing'"] : [],
     '',
   ].join('\n'))
 
@@ -112,6 +113,28 @@ describe('devflow-gates real Loader composition with real bash', () => {
       expect(committed.ok).toBe(true)
       const after = await readFile(join(devflowRoot, 'tasks', '0001-gated', 'journal.jsonl'), 'utf8')
       expect(after.trim().split('\n')).toHaveLength(5)
+    } finally {
+      await rm(devflowRoot, { recursive: true, force: true })
+    }
+  }, 30_000)
+
+  it('an approval edge in a headless composition parks the card blocked for a human', async () => {
+    const devflowRoot = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-data-'))
+    try {
+      await writeCard(devflowRoot, '0002-headless')
+      const ctx = await boot(devflowRoot, 'exit 0', true)
+      const vetoed = await move(ctx, '0002-headless')
+      expect(vetoed).toMatchObject({ ok: false, code: 'vetoed' })
+      expect((vetoed as { message: string }).message).toContain('parked blocked')
+      const store = ctx.get('devflow') as FilesystemDevflowStore
+      let card = await store.read(DevflowCardId('0002-headless'))
+      for (let attempt = 0; attempt < 100 && card.stage !== 'blocked'; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 10))
+        card = await store.read(DevflowCardId('0002-headless'))
+      }
+      expect(card).toMatchObject({ stage: 'blocked', blockedFrom: 'developing' })
+      const journal = await readFile(join(devflowRoot, 'tasks', '0002-headless', 'journal.jsonl'), 'utf8')
+      expect(journal).toContain('awaiting human approval for developing->reviewing')
     } finally {
       await rm(devflowRoot, { recursive: true, force: true })
     }

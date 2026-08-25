@@ -57,6 +57,7 @@ export function decodeJournalEntry(value: unknown): DevflowJournalEntry {
         to: entry.to,
         ...entry.by !== undefined ? { by: decodeActor(entry.by) } : {},
         ...decodeOptionalString(entry, 'reason'),
+        ...entry.gate !== undefined ? { gate: decodeGate(entry.gate) } : {},
       }
     }
     case 'artifact': {
@@ -134,6 +135,17 @@ export function foldJournal(entries: readonly DevflowJournalEntry[]): JournalFol
     }
   }
   return state
+}
+
+function decodeGate(value: unknown): { approvedBy: DevActor } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('transition field "gate" must be a JSON object')
+  }
+  const gate = value as Record<string, unknown>
+  if (gate.approvedBy === undefined) {
+    throw new Error('transition field "gate" requires "approvedBy"')
+  }
+  return { approvedBy: decodeActor(gate.approvedBy) }
 }
 
 function decodeActor(value: unknown): DevActor {

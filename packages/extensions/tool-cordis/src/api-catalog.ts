@@ -4958,7 +4958,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TransitionDecision',
-    declaration: 'export type TransitionDecision = {\n    allowed: true;\n} | {\n    allowed: false;\n    reason: string;\n};',
+    declaration: 'export type TransitionDecision = {\n    allowed: true;\n    approvedBy?: DevActor;\n} | {\n    allowed: false;\n    reason: string;\n};',
   },
   {
     name: 'TransitionRejectionCode',

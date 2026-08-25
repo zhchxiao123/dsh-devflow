@@ -43,6 +43,8 @@ interface JournalTransition {
   to: CardLocation
   by?: DevActor
   reason?: string
+  /** Gate facts attached by the transition waterfall, e.g. the human approval signature. */
+  gate?: { approvedBy: DevActor }
 }
 interface JournalArtifact {
   rev: number
@@ -83,7 +85,7 @@ interface CardFilter {
 
 ## 服务行为
 
-抽象的 [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition 规定 journal 权威的 `list`/`read`（journal 非法则读取 fail-loud，投影漂移告警并覆盖）、显式的 `resolve` request/spec 拆分、`transition` 管线（revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加作为唯一提交点 → 投影重写 → `devflow/stage-changed`）与独占 `claim` 租约。[`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) 是文件 Service Provider；[`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.zh.md) 是模型侧 Consumer，[`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.zh.md) 是 waterfall 上的命令门禁策略。人工审批门禁随 PRD 的后续切片落地。
+抽象的 [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition 规定 journal 权威的 `list`/`read`（journal 非法则读取 fail-loud，投影漂移告警并覆盖）、显式的 `resolve` request/spec 拆分、`transition` 管线（revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加作为唯一提交点 → 投影重写 → `devflow/stage-changed`）与独占 `claim` 租约。[`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) 是文件 Service Provider；[`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.zh.md) 是模型侧 Consumer，[`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.zh.md) 是 waterfall 上的门禁策略——命令门禁加经交互面的一次性人工审批，应答者不可达的移动停驻 `blocked` 等人。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 

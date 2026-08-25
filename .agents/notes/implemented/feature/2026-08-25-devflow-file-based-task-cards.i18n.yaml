@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-25-devflow-file-based-task-cards.md
-2026-08-25-devflow-file-based-task-cards.md: eb32262a5473c5079b88a16951b20b2c6215dd06
-2026-08-25-devflow-file-based-task-cards.zh.md: 83c6971df70d46cc8455bca17e3552d340d1110f
+2026-08-25-devflow-file-based-task-cards.md: ec4feeb798fad00c90f7ad2c8955662d935ad7df
+2026-08-25-devflow-file-based-task-cards.zh.md: 170bf733a449fb95c0a368b22aa81323ebfd7220

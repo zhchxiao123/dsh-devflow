@@ -15,7 +15,7 @@ Harness 没有任何跨会话、跨 agent 的研发工作记录：todo 是会话
 - `dsh-devflow`（Service Definition）拥有词汇——`DevCard`、闭合的 `DevStage` 联合（`draft | designing | ready | developing | reviewing | testing | done`，`blocked` 为记住来源阶段的旁路位置）、branded 的 `DevflowCardId`、journal 条目联合——以及所有消费者共用的 journal 解码/回放与抽象 `DevflowStore`。
 - `dsh-devflow-filesystem`（Service Provider）把卡片映射到 `<root>/tasks/<id>/` 目录：`card.md`（YAML frontmatter 投影 + Markdown 正文）与追加式 `journal.jsonl`。
 - `dsh-tool-devflow`（Consumer）注册模型工具：读取（`devflow_list` / `devflow_show`）、取租约与带 revision 校验的移动（`devflow_take` / `devflow_transition`）、产物登记（`devflow_attach_artifact`）。
-- `dsh-devflow-gates`（策略 Consumer）在 `devflow/transition` waterfall 上经 `ctx.shell` 运行部署配置的门禁命令；失败的命令在提交前以有界输出摘要否决。门禁命令只存在于配置（全局按边列表加按卡片 id 覆盖），绝不在卡片文件里，开发中的 agent 无法改写自己的门禁。
+- `dsh-devflow-gates`（策略 Consumer）在 `devflow/transition` waterfall 上经 `ctx.shell` 运行部署配置的门禁命令；失败的命令在提交前以有界输出摘要否决。门禁命令只存在于配置（全局按边列表加按卡片 id 覆盖），绝不在卡片文件里，开发中的 agent 无法改写自己的门禁。`approvals` 边额外要求经 `ctx.approval` 的一次性人工决定——交互面而非模型对话，因为门禁的存在就是为了检查 agent——获批的提交在 journal 条目携带 `gate.approvedBy`。无可达应答者时（非 agent 发起者、服务缺席、或 fail-closed 的 `unavailable`）移动被否决且卡片由 `command devflow-gates` actor 停驻 `blocked`，无人值守运行干净退出，人稍后恢复。
 
 journal 是权威、frontmatter 是投影：读取回放 journal（`foldJournal` 强制 revision 连续、created 首条、从当前位置出发、blocked 精确恢复），结构非法的 journal 以指明文件与行号的错误使读取失败，投影漂移被告警并覆盖。这与 session log 的 event-sourcing 姿势同构，后续切片可以在"model-visible ⟺ logged"不破的前提下记录 agent 触发的流转。
 

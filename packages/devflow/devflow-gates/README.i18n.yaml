@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/devflow/devflow-gates/README.md
-README.md: 783f4b8f16183742269207b7247820c34244308e
-README.zh.md: 02e477854058242436a4c0ccd0dc489646d669aa
+README.md: f06d65ce2f4420d4793c14149df7dcb6036051ed
+README.zh.md: deca634f4739664ef7610e77ba76cc18e5cbb006

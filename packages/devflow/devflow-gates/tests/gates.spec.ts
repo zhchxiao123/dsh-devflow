@@ -2,13 +2,17 @@
 // commands through ctx.shell before the commit, a failing command vetoes with
 // a bounded output summary, card overrides replace the global edge list, and
 // invalid configuration fails the load.
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Context, Service } from '@deepseek-ai/cordis'
 import { ShellExecutor } from '@deepseek-ai/dsh-shell'
 import type { ShellExecRequest, ShellExecSpec, ShellProcess, ShellRunResult } from '@deepseek-ai/dsh-shell'
+import AgentRegistry, { Inbox } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { DevflowCardId } from '@deepseek-ai/dsh-devflow'
 import type { DevActor, TransitionResult } from '@deepseek-ai/dsh-devflow'
 import FilesystemDevflowStore from '@deepseek-ai/dsh-devflow-filesystem'
@@ -194,6 +198,243 @@ describe('devflow-gates', () => {
     context = ctx
     await ctx.plugin((child: Context) => { void new ScriptedExecutor(child, {}) })
     await expect(ctx.plugin(DevflowGates, config as DevflowGates.Config)).rejects.toThrow(message)
+  })
+
+  describe('human approvals', () => {
+    class StubApproval extends Service {
+      outcome: ApprovalOutcome = 'allowed-once'
+      readonly requests: ApprovalRequest[] = []
+      constructor(ctx: Context) {
+        super(ctx, 'approval')
+      }
+
+      request(req: ApprovalRequest): Promise<ApprovalOutcome> {
+        this.requests.push(req)
+        return Promise.resolve(this.outcome)
+      }
+    }
+
+    function registerAgent(ctx: Context, name: string): Agent {
+      const scope = ctx.plugin(() => {})
+      const id = SessionId(name)
+      const session = Session.create(id)
+      const value: Agent = {
+        id, options: {}, session, inbox: new Inbox(session, { inserted: () => {}, discarded: () => {}, claimed: () => {} }),
+        status: 'idle', ctx: scope.ctx,
+        followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
+        runMaintenance: task => task(new AbortController().signal),
+        whenIdle: () => Promise.resolve(),
+      }
+      ctx.agents.register(value)
+      return value
+    }
+
+    interface ApprovalBoot extends Booted {
+      approval: StubApproval | undefined
+      agent: Agent
+    }
+
+    async function bootApproval(withApproval: boolean, config: DevflowGates.Config): Promise<ApprovalBoot> {
+      root ??= await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-'))
+      const ctx = new Context()
+      context = ctx
+      let shell!: ScriptedExecutor
+      await ctx.plugin((child: Context) => {
+        shell = new ScriptedExecutor(child, { 'pre-gate': { exitCode: 0 } })
+      })
+      await ctx.plugin(AgentRegistry)
+      let approval: StubApproval | undefined
+      if (withApproval) {
+        await ctx.plugin((child: Context) => {
+          approval = new StubApproval(child)
+        })
+      }
+      await ctx.plugin(FilesystemDevflowStore, { root }).await()
+      await ctx.plugin(DevflowGates, config).await()
+      const agent = registerAgent(ctx, 'gates-approval-agent')
+      return { store: ctx.get('devflow') as FilesystemDevflowStore, shell, approval, agent }
+    }
+
+    function agentMove(boot: ApprovalBoot, id: string): Promise<TransitionResult> {
+      return boot.store.transition(boot.store.resolve({
+        id: DevflowCardId(id),
+        to: 'ready',
+        expectedRevision: 2,
+        by: { kind: 'agent', session: boot.agent.session.id },
+      }))
+    }
+
+    async function untilBlocked(store: FilesystemDevflowStore, id: string): Promise<void> {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if ((await store.read(DevflowCardId(id))).stage === 'blocked') return
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
+      throw new Error(`card ${id} never parked blocked`)
+    }
+
+    const DESIGNING = [
+      '{"rev":1,"at":"t1","type":"created","by":{"kind":"human"}}',
+      '{"rev":2,"at":"t2","type":"transition","from":"draft","to":"designing"}',
+    ]
+
+    it('commits an approved move with the human signature in the journal', async () => {
+      root = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-'))
+      await writeCard('0101-approved', DESIGNING)
+      const boot = await bootApproval(true, {
+        edges: { 'designing->ready': ['pre-gate'] },
+        approvals: ['designing->ready'],
+      })
+      const result = await agentMove(boot, '0101-approved')
+      expect(result.ok).toBe(true)
+      expect(boot.shell.ran).toEqual(['pre-gate']) // commands run before the human is asked
+      expect(boot.approval!.requests).toHaveLength(1)
+      expect(boot.approval!.requests[0]!.reason).toContain('designing->ready')
+      const journal = await readFile(join(root, 'tasks', '0101-approved', 'journal.jsonl'), 'utf8')
+      expect(journal).toContain('"gate":{"approvedBy":{"kind":"human"}}')
+    })
+
+    it.each([
+      { outcome: 'rejected' as const, phrase: 'rejected it' },
+      { outcome: 'cancelled' as const, phrase: 'withdrew the question' },
+    ])('vetoes without parking when the human answered $outcome', async ({ outcome, phrase }) => {
+      root = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-'))
+      await writeCard('0102-denied', DESIGNING)
+      const boot = await bootApproval(true, { approvals: ['designing->ready'] })
+      boot.approval!.outcome = outcome
+      const result = await agentMove(boot, '0102-denied')
+      expect(result).toMatchObject({ ok: false, code: 'vetoed' })
+      expect((result as { message: string }).message).toContain(phrase)
+      expect((await boot.store.read(DevflowCardId('0102-denied'))).stage).toBe('designing')
+    })
+
+    it.each([
+      { label: 'the approval seam fails closed', withApproval: true, outcome: 'unavailable' as const },
+      { label: 'no approval service is composed', withApproval: false, outcome: undefined },
+    ])('parks the card blocked when $label', async ({ withApproval, outcome }) => {
+      root = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-'))
+      await writeCard('0103-headless', DESIGNING)
+      const boot = await bootApproval(withApproval, { approvals: ['designing->ready'] })
+      if (boot.approval !== undefined && outcome !== undefined) boot.approval.outcome = outcome
+      const result = await agentMove(boot, '0103-headless')
+      expect(result).toMatchObject({ ok: false, code: 'vetoed' })
+      expect((result as { message: string }).message).toContain('parked blocked')
+      await untilBlocked(boot.store, '0103-headless')
+      const card = await boot.store.read(DevflowCardId('0103-headless'))
+      expect(card).toMatchObject({ stage: 'blocked', blockedFrom: 'designing' })
+      const journal = await readFile(join(root, 'tasks', '0103-headless', 'journal.jsonl'), 'utf8')
+      expect(journal).toContain('awaiting human approval for designing->ready')
+      expect(journal).toContain('"by":{"kind":"command","name":"devflow-gates"}')
+      // Recovery returns to the interrupted stage and re-attempts the gate.
+      const recovered = await boot.store.transition(boot.store.resolve({
+        id: DevflowCardId('0103-headless'),
+        to: 'designing',
+        expectedRevision: card.stageRevision,
+        by: { kind: 'human' },
+      }))
+      expect(recovered.ok).toBe(true)
+    })
+
+    it('parks the card when a non-agent initiator hits an approval edge', async () => {
+      root = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-'))
+      await writeCard('0104-human-init', DESIGNING)
+      const boot = await bootApproval(true, { approvals: ['designing->ready'] })
+      const warn = vi.spyOn(context!.logger, 'warn').mockImplementation(() => {})
+      const result = await boot.store.transition(boot.store.resolve({
+        id: DevflowCardId('0104-human-init'),
+        to: 'ready',
+        expectedRevision: 2,
+        by: { kind: 'human', name: 'byclaw' },
+      }))
+      expect(result).toMatchObject({ ok: false, code: 'vetoed' })
+      await untilBlocked(boot.store, '0104-human-init')
+      expect(boot.approval!.requests).toHaveLength(0)
+      expect(warn).not.toHaveBeenCalled()
+    })
+
+    it('does not ask the human when a gate command already failed', async () => {
+      root = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-'))
+      await writeCard('0105-red-first', DESIGNING)
+      const ctx = new Context()
+      context = ctx
+      await ctx.plugin((child: Context) => { void new ScriptedExecutor(child, { 'red-gate': { exitCode: 1, stderr: 'nope' } }) })
+      await ctx.plugin(AgentRegistry)
+      let approval!: StubApproval
+      await ctx.plugin((child: Context) => { approval = new StubApproval(child) })
+      await ctx.plugin(FilesystemDevflowStore, { root }).await()
+      await ctx.plugin(DevflowGates, {
+        edges: { 'designing->ready': ['red-gate'] },
+        approvals: ['designing->ready'],
+      }).await()
+      const store = ctx.get('devflow') as FilesystemDevflowStore
+      const result = await store.transition(store.resolve({
+        id: DevflowCardId('0105-red-first'), to: 'ready', expectedRevision: 2, by: HUMAN,
+      }))
+      expect(result).toMatchObject({ ok: false, code: 'vetoed' })
+      expect((result as { message: string }).message).toContain('gate command failed')
+      expect(approval.requests).toHaveLength(0)
+    })
+
+    it('passes a downstream veto through unchanged after an approval', async () => {
+      root = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-'))
+      await writeCard('0106-downstream', DESIGNING)
+      const boot = await bootApproval(true, { approvals: ['designing->ready'] })
+      context!.on('devflow/transition', (_attempt, _next) => Promise.resolve({ allowed: false, reason: 'later policy says no' }))
+      const result = await agentMove(boot, '0106-downstream')
+      expect(result).toMatchObject({ ok: false, code: 'vetoed' })
+      expect((result as { message: string }).message).toContain('later policy says no')
+      expect(boot.approval!.requests).toHaveLength(1)
+    })
+
+    it('warns when the parking move itself is vetoed or fails', async () => {
+      root = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-'))
+      await writeCard('0107-park-vetoed', DESIGNING)
+      await writeCard('0108-park-broken', DESIGNING)
+      const ctx = new Context()
+      context = ctx
+      await ctx.plugin((child: Context) => {
+        void new ScriptedExecutor(child, { 'block-gate': { exitCode: 1, stderr: 'no parking' } })
+      })
+      await ctx.plugin(AgentRegistry)
+      await ctx.plugin(FilesystemDevflowStore, { root }).await()
+      await ctx.plugin(DevflowGates, {
+        cards: { '0107-park-vetoed': { 'designing->blocked': ['block-gate'] } },
+        approvals: ['designing->ready'],
+      }).await()
+      const store = ctx.get('devflow') as FilesystemDevflowStore
+      const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+
+      // The parking move designing->blocked is itself gated red: parked.ok false.
+      const vetoedPark = await store.transition(store.resolve({
+        id: DevflowCardId('0107-park-vetoed'), to: 'ready', expectedRevision: 2, by: HUMAN,
+      }))
+      expect(vetoedPark).toMatchObject({ ok: false, code: 'vetoed' })
+      await vi.waitFor(() => {
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed to park card 0107-park-vetoed'))
+      })
+
+      // The parking append rejects on a read-only journal: the rejection is contained and warned.
+      warn.mockClear()
+      await chmod(join(root, 'tasks', '0108-park-broken', 'journal.jsonl'), 0o444)
+      try {
+        const brokenPark = await store.transition(store.resolve({
+          id: DevflowCardId('0108-park-broken'), to: 'ready', expectedRevision: 2, by: HUMAN,
+        }))
+        expect(brokenPark).toMatchObject({ ok: false, code: 'vetoed' })
+        await vi.waitFor(() => {
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed to park card 0108-park-broken'))
+        })
+      } finally {
+        await chmod(join(root, 'tasks', '0108-park-broken', 'journal.jsonl'), 0o644)
+      }
+    })
+
+    it('rejects an invalid approvals edge at load', async () => {
+      root = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-'))
+      const ctx = new Context()
+      context = ctx
+      await ctx.plugin((child: Context) => { void new ScriptedExecutor(child, {}) })
+      await expect(ctx.plugin(DevflowGates, { approvals: ['done->never'] })).rejects.toThrow('approvals names invalid edge "done->never"')
+    })
   })
 
   it('applies its defaults under direct application outside Loader normalization', async () => {
