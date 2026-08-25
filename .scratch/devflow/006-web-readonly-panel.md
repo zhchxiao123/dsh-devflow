@@ -1,6 +1,7 @@
 ---
 title: 'devflow Web 只读进度面板：host 投影 + 右上角胶囊/浮层'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-25
 prd: .agents/prd/2026-08-25-devflow-file-based-dev-state.md
 ---
@@ -26,3 +27,11 @@ Web 聊天页的进度展示，纯只读。host 端注册 `devflow` 投影（由
 ## Blocked by
 
 - `.scratch/devflow/002-transition-write-path.md`
+
+## Resolution
+
+Shipped across commits 0d76923d91, 167a94f7be, a58e567a6b, c1dbae5b95 and the docs follow-up (branch worktree-devflow-prd). The data channel and surface differ from the design sketch in recorded ways:
+- Channel: instead of a bespoke host projection, the read side rides the existing Remote BFF — `DevflowStore` extends `TypertRemoteService` with `@Remote` list/read faces, the remotes client assembly mounts the generated devflow namespace, and `devflow/stage-changed` joins the forwarded-event allowlist. The client plugin fetches once at activation and once per forwarded event into a plugin-owned observable snapshot (hooks compartment), so the pill and panel always show one fetch's cards.
+- Surface: the "top-right floating panel" is realized as a session-header action (the repo's canonical top-right surface, precedent ui-jobs): a pill with the active count and a read-only popover listing id/stage dot/title/localized stage (+blocked origin)/revision. The focus-card mini stage bar, "view all" second page, and auto-expand-on-approval disclosure are deferred: approvals already surface through the existing approval composer (gates route them over ctx.approval), so the panel carries no actionable rows.
+- Multi-window consistency holds through the forwarded event; a workspace without devflow renders no control.
+Verified: 3 jsdom component tests + both compiler faces + client-packages/model-experience/limitations/invariants/pairing gates; the client-domain-graph verifier reports 27 pre-existing violations inside packages/client/runtime untouched by this change. The PR-required GIF needs a running web app with a real model and is deferred with the e2e work.
