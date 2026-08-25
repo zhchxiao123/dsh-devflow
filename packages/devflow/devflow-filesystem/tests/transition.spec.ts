@@ -397,4 +397,26 @@ describe('FilesystemDevflowStore claims', () => {
     await writeFile(join(root, 'tasks', '0012-l', 'claim.json'), '{"owner":{"kind":"robot"}}')
     await expect(store.claim(DevflowCardId('0012-l'), HUMAN)).rejects.toThrow(/no valid "owner"/)
   })
+
+  it('archives a done card whose last entry carries no parsable month under the current month', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-devflow-tr-'))
+    // `at` is only required to be a non-empty string, so a human-edited
+    // journal can end in an entry without a YYYY-MM prefix.
+    await writeCard('0013-m', [
+      CREATED,
+      '{"rev":2,"at":"t2","type":"transition","from":"draft","to":"designing"}',
+      '{"rev":3,"at":"t3","type":"transition","from":"designing","to":"ready"}',
+      '{"rev":4,"at":"t4","type":"transition","from":"ready","to":"developing"}',
+      '{"rev":5,"at":"t5","type":"transition","from":"developing","to":"reviewing"}',
+      '{"rev":6,"at":"t6","type":"transition","from":"reviewing","to":"testing"}',
+      '{"rev":7,"at":"someday","type":"transition","from":"testing","to":"done"}',
+    ])
+    const store = await boot()
+    const archived = await store.archiveDone()
+    expect(archived).toEqual([DevflowCardId('0013-m')])
+    const month = new Date().toISOString().slice(0, 7)
+    const journal = await readFile(join(root, 'archive', month, '0013-m', 'journal.jsonl'), 'utf8')
+    expect(journal.trim().split('\n')).toHaveLength(7)
+    expect(await store.list()).toEqual([])
+  })
 })

@@ -167,6 +167,56 @@
       "source": "packages/core/scope/src/store.ts"
     },
     {
+      "doc": "docs/subsystems/devflow.md",
+      "symbol": "DevStage",
+      "source": "packages/devflow/devflow/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/devflow.md",
+      "symbol": "CardLocation",
+      "source": "packages/devflow/devflow/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/devflow.md",
+      "symbol": "DevActor",
+      "source": "packages/devflow/devflow/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/devflow.md",
+      "symbol": "JournalCreated",
+      "source": "packages/devflow/devflow/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/devflow.md",
+      "symbol": "JournalTransition",
+      "source": "packages/devflow/devflow/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/devflow.md",
+      "symbol": "JournalArtifact",
+      "source": "packages/devflow/devflow/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/devflow.md",
+      "symbol": "JournalClaimExpired",
+      "source": "packages/devflow/devflow/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/devflow.md",
+      "symbol": "DevflowJournalEntry",
+      "source": "packages/devflow/devflow/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/devflow.md",
+      "symbol": "DevCard",
+      "source": "packages/devflow/devflow/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/devflow.md",
+      "symbol": "CardFilter",
+      "source": "packages/devflow/devflow/src/types.ts"
+    },
+    {
       "doc": "docs/subsystems/goal.md",
       "symbol": "GoalRef",
       "source": "packages/goal/goal/src/types.ts"

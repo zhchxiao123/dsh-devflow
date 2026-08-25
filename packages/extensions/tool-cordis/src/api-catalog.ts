@@ -719,6 +719,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the outcome; domain rejections resolve with `ok: false`.',
       },
       {
+        signature: 'abstract archiveDone(): Promise<DevflowCardId[]>',
+        description: 'Move every `done` card out of the active set into the archive, keyed by the month of its last journal entry. Archived cards leave list but keep their complete journal.',
+        parameters: [],
+        returns: 'the archived card ids, in id order.',
+      },
+      {
         signature: '@Remote(\'list\') remoteExportList(filter?: CardFilter): Promise<DevCard[]>',
         description: 'Remote face of list; the decorator cannot mark the abstract member, so this concrete adapter carries the identical contract.',
         parameters: [{ name: 'filter', description: 'optional narrowing; omitted lists every card.' }],

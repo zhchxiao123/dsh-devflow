@@ -45,5 +45,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **审批需要活跃的发起 agent** — approval 缝是 agent 作用域的，人或命令发起的移动在审批边上总是走停驻 blocked 路径；`/devflow` 干预命令（后续切片）是确定性旁路。
+- **审批需要活跃的发起 agent** — approval 缝是 agent 作用域的，人或命令发起的移动在审批边上总是走停驻 blocked 路径；连 [`/devflow move`](../command-devflow/README.zh.md) 也经同一执行器、没有旁路，审批边只有携带可达审批应答者的 agent 才能跨过。
 - **门禁命令以执行器默认工作目录与超时运行** — 按边的 cwd/超时覆盖等待有需要的消费者。

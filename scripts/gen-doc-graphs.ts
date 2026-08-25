@@ -378,7 +378,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'File-backed task-card seam',
     mode: 'seam',
     implementations: ['devflow-filesystem'],
-    consumers: ['tool-devflow', 'devflow-gates', 'devflow-driver'],
+    consumers: ['tool-devflow', 'devflow-gates', 'devflow-driver', 'command-devflow'],
     note: 'Journal-authoritative task cards moving through a fixed development pipeline; transitions commit at the journal append behind the devflow/transition waterfall, where the gates plugin runs command policies.',
   },
   {

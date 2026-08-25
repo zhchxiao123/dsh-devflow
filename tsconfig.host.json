@@ -181,6 +181,7 @@
     { "path": "./packages/devflow/devflow-filesystem" },
     { "path": "./packages/devflow/devflow-gates" },
     { "path": "./packages/devflow/devflow-driver" },
+    { "path": "./packages/devflow/command-devflow" },
     { "path": "./packages/devflow/tool-devflow" },
     { "path": "./packages/feedback/command-feedback" },
     { "path": "./packages/schedule/schedule" },

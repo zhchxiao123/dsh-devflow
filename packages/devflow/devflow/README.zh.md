@@ -16,6 +16,7 @@
 | `transition(spec)` | 提交一次移动：revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加（唯一提交点）→ 投影重写 → `devflow/stage-changed`。领域拒绝以稳定 code（`revision-mismatch`、`illegal-edge`、`reason-required`、`vetoed`）解析为 `ok: false`；仅基础设施故障才 reject。 |
 | `claim(id, owner, options?)` | 取得卡片的独占租约；租约已被持有时解析出当前持有者——除非 `options.staleAfterMs` 判定其心跳已过期，此时接管租约并以 `claim-expired` 条目入 journal。 |
 | `attachArtifact(request)` | 按当前阶段在 journal 登记一个阶段产物；`blocked` 或 `done` 时拒绝，revision 检查与 `transition` 相同。 |
+| `archiveDone()` | 把每张 `done` 卡按其最后一条 journal 的月份移出活跃集合、归入档案；归档卡从 `list` 消失但保留完整 journal。按 id 顺序返回归档的 id。 |
 
 当前状态永远来自 journal 回放；卡片文件的 frontmatter 是可重建的投影。实现必须在 journal 结构非法时读取即失败（指明文件与行号），在投影漂移时告警并覆盖，且只在 journal 提交之后发布状态与通知。合法边（`isLegalTransition`）：流水线顺序、`reviewing`/`testing` 打回 `developing`、任意非终态进入 `blocked`、且只能恢复到被打断的那个阶段。无 `reason` 的打回边（`isReworkEdge`）以 `reason-required` 拒绝，下一个持有者永远知道要修什么。
 
@@ -42,5 +43,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **尚无阶段驱动器** — 没有组件在 `devflow/stage-changed` 上派发 agent；driver 切片落地前卡片只经模型工具与人移动。
-- **尚无后台心跳的持有者** — 接管已存在（`claim` 带 `staleAfterMs`），但在阶段驱动落地前没有组件为长期持有的租约心跳。
+- **没有建卡操作** — 能力缝从一张已存在的卡开始；卡片文件及其 journal 由人或外部工具按 Provider 的磁盘格式创建。
+- **档案只写不读** — `archiveDone` 把 done 卡移出活跃集合；没有缝操作能列出或恢复归档卡。

@@ -133,6 +133,10 @@ class StubStore extends DevflowStore {
   attachArtifact(request: ArtifactRequest): Promise<ArtifactResult> {
     return Promise.resolve({ ok: false, code: 'illegal-edge', message: `stub store cannot attach to ${request.id}` })
   }
+
+  archiveDone(): Promise<DevflowCardId[]> {
+    return Promise.resolve([])
+  }
 }
 
 describe('DevflowStore service registration', () => {
@@ -150,5 +154,13 @@ describe('DevflowStore service registration', () => {
     await ctx.plugin(StubStore)
     class SecondStore extends StubStore {}
     await expect(ctx.plugin(SecondStore)).rejects.toThrow(/service "devflow" has been registered/)
+  })
+
+  it('serves the Remote adapters through the abstract read face', async () => {
+    const ctx = new Context()
+    await ctx.plugin(StubStore).await()
+    const store = ctx.get('devflow') as StubStore
+    await expect(store.remoteExportList()).resolves.toEqual([])
+    await expect(store.remoteExportRead(DevflowCardId('0001-missing'))).rejects.toThrow('no card 0001-missing')
   })
 })

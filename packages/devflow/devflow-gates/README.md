@@ -45,5 +45,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **Approvals need a live initiating agent** — the approval seam is agent-scoped, so a human- or command-initiated move on an approval edge always takes the parked-blocked path; the `/devflow` intervention command (a later slice) is the deterministic bypass.
+- **Approvals need a live initiating agent** — the approval seam is agent-scoped, so a human- or command-initiated move on an approval edge always takes the parked-blocked path; even [`/devflow move`](../command-devflow/README.md) goes through the same executor without a bypass, so an approval edge is crossable only by an agent with a reachable approval responder.
 - **Gate commands run with the executor's default working directory and timeout** — per-edge cwd/timeout overrides wait for a consumer that needs them.

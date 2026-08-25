@@ -10,7 +10,7 @@
 
 ## 写入行为
 
-`transition` 进程内按卡片串行，随后依次执行 revision CAS、边合法性与 `devflow/transition` waterfall，然后追加 journal 条目——唯一提交点；追加失败则整个移动失败且不发布任何状态。提交后原子重写 frontmatter 投影（临时文件 + rename，保留无关字段与正文；失败仅告警）并 emit `devflow/stage-changed`。`claim` 以 `O_EXCL` 创建 `claim.json`：第二次认领解析出当前持有者，`heartbeat()` 刷新存活标记，`release()` 幂等删除文件。跨进程互斥依赖租约，而非 journal 追加。
+`transition` 进程内按卡片串行，随后依次执行 revision CAS、边合法性与 `devflow/transition` waterfall，然后追加 journal 条目——唯一提交点；追加失败则整个移动失败且不发布任何状态。提交后原子重写 frontmatter 投影（临时文件 + rename，保留无关字段与正文；失败仅告警）并 emit `devflow/stage-changed`。`claim` 以 `O_EXCL` 创建 `claim.json`：第二次认领解析出当前持有者，`heartbeat()` 刷新存活标记，`release()` 幂等删除文件。跨进程互斥依赖租约，而非 journal 追加。`archiveDone` 把每张 `done` 卡的目录整体 rename 进 `archive/<YYYY-MM>/<id>/`——月份取其最后一条 journal 条目；该条目的 `at` 没有 `YYYY-MM` 前缀时回退到当前月份——journal 与产物保持完整，而只扫描 `tasks/` 的 `list` 不再报告这张卡。
 
 ## 配置
 
@@ -37,4 +37,4 @@ None; this package neither assembles nor sends a provider request.
 
 - **跨进程流转竞争不受 CAS 保护** — revision 检查与 journal 追加是两次无文件锁的文件系统操作，两个*进程*同时移动一张未认领的卡可能交错；进程内移动已串行，跨进程互斥机制是租约。
 - **接管信任本地时钟** — 过期判断用租约心跳与 `Date.now()` 比较，共享同一工作区的机器间时钟严重偏差可能过早或过晚驱逐活跃持有者。
-- **无变更监听** — 读取按需进行；阶段驱动器的唤醒监听随 driver 切片到来。
+- **无变更监听** — 读取按需进行，[`dsh-devflow-driver`](../devflow-driver/README.zh.md) 只响应进程内的 `devflow/stage-changed`；其他进程移动的卡片要等下一次读取才被看到，不会被推送。

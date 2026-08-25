@@ -33,4 +33,4 @@
 ## Known Limitations and Deferred Work
 
 - **无编辑器跟随定位** — 呈现器是调用参数的纯函数，而卡片路径是 Provider 的部署状态，所以 `presentCall` 无法指名卡片文件；show 的结果值以 `path` 字段代替。
-- **工具不为已取租约心跳** — `devflow_take` 只认领不做后台心跳，租约过期策略（随阶段驱动切片到来）会把长时间的 take 视为过期。
+- **工具不为已取租约心跳** — `devflow_take` 只认领不做后台心跳，[驱动器](../devflow-driver/README.zh.md)的 `claimStaleAfterMs` 策略或一次 `/devflow takeover` 会把长时间的 take 视为过期。

@@ -577,6 +577,70 @@ export interface Config {
 
 来源：[`packages/credentials/credentials-local/src/index.ts:64`](../packages/credentials/credentials-local/src/index.ts)
 
+<a id="deepseek-aidsh-devflow-driver"></a>
+
+## `@deepseek-ai/dsh-devflow-driver`
+
+需要：`devflow` · `subagents` · `agents`
+
+```ts config-catalog
+/** Stage-driver configuration. */
+export interface Config {
+  /** Dispatch per entered stage; unlisted stages are not driven. `done` and `blocked` cannot be driven. */
+  stages?: Record<string, StageDispatch>
+  /** Required cap on concurrently driven cards; further cards queue in arrival order. */
+  maxConcurrentCards: number
+  /** Lease heartbeats older than this are taken over (journaled `claim-expired`). */
+  claimStaleAfterMs?: number
+}
+
+/** One stage's dispatch target. */
+export interface StageDispatch {
+  /** Registered subagent provider started for cards entering this stage. */
+  provider: string
+  /** Stage instructions prepended to the card objective in the child prompt. */
+  instructions?: string
+}
+```
+
+来源：[`packages/devflow/devflow-driver/src/index.ts:37`](../packages/devflow/devflow-driver/src/index.ts)
+
+<a id="deepseek-aidsh-devflow-filesystem"></a>
+
+## `@deepseek-ai/dsh-devflow-filesystem`
+
+```ts config-catalog
+/** Filesystem provider configuration. */
+export interface Config {
+  /** Devflow root directory; a relative path resolves against the process cwd. */
+  root?: string
+}
+```
+
+来源：[`packages/devflow/devflow-filesystem/src/index.ts:38`](../packages/devflow/devflow-filesystem/src/index.ts)
+
+<a id="deepseek-aidsh-devflow-gates"></a>
+
+## `@deepseek-ai/dsh-devflow-gates`
+
+需要：`shell`
+
+```ts config-catalog
+/** Gate configuration; edge keys use the `from->to` form, e.g. `developing->reviewing`. */
+export interface Config {
+  /** Global gate commands per edge; every command must exit 0 for the move to proceed. */
+  edges?: Record<string, string[]>
+  /** Per-card overrides: card id → edge → commands, replacing the global list for that edge. */
+  cards?: Record<string, Record<string, string[]>>
+  /** Edges requiring a one-shot human approval (after the edge's commands pass). */
+  approvals?: string[]
+  /** Character cap for the failure-output summary carried in a veto reason. */
+  maxFailureOutputChars?: number
+}
+```
+
+来源：[`packages/devflow/devflow-gates/src/index.ts:25`](../packages/devflow/devflow-gates/src/index.ts)
+
 <a id="deepseek-aidsh-e2b"></a>
 
 ## `@deepseek-ai/dsh-e2b`
@@ -3238,6 +3302,7 @@ export interface Config {
 - `@deepseek-ai/dsh-client-ui-conversation`（[`packages/client/ui-conversation/src/index.ts`](../packages/client/ui-conversation/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-cordis`（[`packages/extensions/ui-cordis/src/index.ts`](../packages/extensions/ui-cordis/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-deliverables` — 需要 `systemPrompt`（[`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts)）
+- `@deepseek-ai/dsh-client-ui-devflow`（[`packages/client/ui-devflow/src/index.ts`](../packages/client/ui-devflow/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-directory-picker-browse`（[`packages/client/ui-directory-picker-browse/src/index.ts`](../packages/client/ui-directory-picker-browse/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-directory-picker-native`（[`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-goal`（[`packages/client/ui-goal/src/index.ts`](../packages/client/ui-goal/src/index.ts)）
@@ -3265,6 +3330,7 @@ export interface Config {
 - `@deepseek-ai/dsh-client-ui-workflow-run`（[`packages/client/ui-workflow-run/src/index.ts`](../packages/client/ui-workflow-run/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-workspace`（[`packages/client/ui-workspace/src/index.ts`](../packages/client/ui-workspace/src/index.ts)）
 - `@deepseek-ai/dsh-command-compact` — 需要 `commands` · `compact`（[`packages/compaction/command-compact/src/index.ts`](../packages/compaction/command-compact/src/index.ts)）
+- `@deepseek-ai/dsh-command-devflow` — 需要 `commands` · `devflow`（[`packages/devflow/command-devflow/src/index.ts`](../packages/devflow/command-devflow/src/index.ts)）
 - `@deepseek-ai/dsh-command-feedback` — 需要 `commands`（[`packages/feedback/command-feedback/src/index.ts`](../packages/feedback/command-feedback/src/index.ts)）
 - `@deepseek-ai/dsh-command-goal` — 需要 `commands` · `goals`（[`packages/goal/command-goal/src/index.ts`](../packages/goal/command-goal/src/index.ts)）
 - `@deepseek-ai/dsh-commands`（[`packages/interaction/commands/src/index.ts`](../packages/interaction/commands/src/index.ts)）
@@ -3291,6 +3357,7 @@ export interface Config {
 - `@deepseek-ai/dsh-tool-ask-user` — 需要 `tools` · `userInteraction`（[`packages/interaction/tool-ask-user/src/index.ts`](../packages/interaction/tool-ask-user/src/index.ts)）
 - `@deepseek-ai/dsh-tool-call-timeout-policy` — 需要 `tools`（[`packages/guard/timeout-policy/src/index.ts`](../packages/guard/timeout-policy/src/index.ts)）
 - `@deepseek-ai/dsh-tool-cordis` — 需要 `tools` · `systemPrompt` · `dynamicCordisRunner` · `cordisInspect`（[`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts)）
+- `@deepseek-ai/dsh-tool-devflow` — 需要 `tools` · `devflow`（[`packages/devflow/tool-devflow/src/index.ts`](../packages/devflow/tool-devflow/src/index.ts)）
 - `@deepseek-ai/dsh-tool-subagent-control` — 需要 `tools` · `subagents`（[`packages/subagent/tool-subagent-control/src/index.ts`](../packages/subagent/tool-subagent-control/src/index.ts)）
 - `@deepseek-ai/dsh-user-questions`（[`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts)）
 - `@deepseek-ai/dsh-workspace` — 需要 `storageDomain` · `sessionPersistence`（[`packages/workspace/workspace/src/index.ts`](../packages/workspace/workspace/src/index.ts)）
@@ -3303,6 +3370,7 @@ export interface Config {
 - `@deepseek-ai/dsh-code-runtime` — 抽象 `CodeRuntime`（[`packages/code-runtime/code-runtime/src/index.ts`](../packages/code-runtime/code-runtime/src/index.ts)）
 - `@deepseek-ai/dsh-compaction` — 抽象 `CompactionEngine`（[`packages/compaction/compaction/src/index.ts`](../packages/compaction/compaction/src/index.ts)）
 - `@deepseek-ai/dsh-credentials` — 抽象 `Credentials`（[`packages/credentials/credentials/src/index.ts`](../packages/credentials/credentials/src/index.ts)）
+- `@deepseek-ai/dsh-devflow` — 抽象 `DevflowStore`（[`packages/devflow/devflow/src/index.ts`](../packages/devflow/devflow/src/index.ts)）
 - `@deepseek-ai/dsh-file-reference` — 抽象 `FileReferenceService`（[`packages/context/file-reference/src/index.ts`](../packages/context/file-reference/src/index.ts)）
 - `@deepseek-ai/dsh-fs` — 抽象 `FileSystem`（[`packages/fs/fs/src/index.ts`](../packages/fs/fs/src/index.ts)）
 - `@deepseek-ai/dsh-host-directory-picker` — 抽象 `DirectoryPicker`（[`packages/host/directory-picker/src/index.ts`](../packages/host/directory-picker/src/index.ts)）

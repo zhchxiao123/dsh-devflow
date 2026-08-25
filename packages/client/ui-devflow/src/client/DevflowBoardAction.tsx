@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { IconChevronDownOutline14, StateDot, useDismissOnOutsidePointer, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useMemo, useRef, useState } from 'react'
+import { escapeDismissHandler, IconChevronDownOutline14, StateDot, useDismissOnOutsidePointer, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import type { CardLocation, DevCard } from '@deepseek-ai/dsh-devflow/client'
 import type { DevflowBoardSource } from './board.ts'
@@ -82,15 +82,8 @@ export function DevflowBoardAction({ useDevflowBoard, t }: DevflowBoardActionPro
     ? t(activeCount === 1 ? 'pill.active.one' : 'pill.active.other', { count: activeCount })
     : t('pill.idle')
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key !== 'Escape' || !open) return
-    event.preventDefault()
-    setOpen(false)
-    triggerRef.current?.focus()
-  }
-
   return (
-    <div ref={rootRef} className={css.root} onKeyDown={onKeyDown}>
+    <div ref={rootRef} className={css.root} onKeyDown={escapeDismissHandler(open, setOpen, triggerRef)}>
       <button
         ref={triggerRef}
         type="button"

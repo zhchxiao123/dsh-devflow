@@ -9,6 +9,11 @@ Types shared by the file-backed task-card seam and its consumers. The [devflow A
 `DevflowCardId` is a [branded id](core.md#branded-ids) equal to the card's directory name (`<seq>-<slug>`), stable from creation. `DevStage` is the closed pipeline union; `blocked` is a bypass location, not a stage, and a blocked card remembers the stage it interrupted.
 
 ```ts type-equiv
+/**
+ * The closed set of pipeline stages a card moves through. `blocked` is not a
+ * stage: it is a bypass location that remembers the stage it interrupted (see
+ * {@link CardLocation}).
+ */
 type DevStage =
   | 'draft'
   | 'designing'
@@ -17,6 +22,10 @@ type DevStage =
   | 'reviewing'
   | 'testing'
   | 'done'
+```
+
+```ts type-equiv
+/** Where a card currently sits: a pipeline stage, or the `blocked` bypass. */
 type CardLocation = DevStage | 'blocked'
 ```
 
@@ -25,16 +34,28 @@ type CardLocation = DevStage | 'blocked'
 The append-only journal is the authoritative card history; the card file's frontmatter is a rebuildable projection. `decodeJournalEntry` validates each parsed line at the durable boundary, and `foldJournal` enforces contiguous revisions from 1, `created` first and only first, transitions departing the current location, and exact blocked recovery.
 
 ```ts type-equiv
+/** Who performed a journal action; `command` marks the human-command intervention plane. */
 type DevActor =
   | { kind: 'human'; name?: string }
   | { kind: 'agent'; session?: string }
   | { kind: 'command'; name?: string }
+```
+
+```ts type-equiv
+/** First journal entry of every card; `rev` is always 1. */
 interface JournalCreated {
   rev: number
   at: string
   type: 'created'
   by: DevActor
 }
+```
+
+```ts type-equiv
+/**
+ * One stage move. A move to `blocked` remembers `from`; the matching recovery
+ * must return to exactly that stage.
+ */
 interface JournalTransition {
   rev: number
   at: string
@@ -46,6 +67,10 @@ interface JournalTransition {
   /** Gate facts attached by the transition waterfall, e.g. the human approval signature. */
   gate?: { approvedBy: DevActor }
 }
+```
+
+```ts type-equiv
+/** Registration of a stage deliverable produced under `artifacts/`. */
 interface JournalArtifact {
   rev: number
   at: string
@@ -54,6 +79,10 @@ interface JournalArtifact {
   stage: DevStage
   by?: DevActor
 }
+```
+
+```ts type-equiv
+/** Takeover of a stale lease: the previous holder's heartbeat lapsed. */
 interface JournalClaimExpired {
   rev: number
   at: string
@@ -61,12 +90,17 @@ interface JournalClaimExpired {
   previousOwner: DevActor
   by: DevActor
 }
+```
+
+```ts type-equiv
+/** The journal entry union; the discriminant is `type`. */
 type DevflowJournalEntry = JournalCreated | JournalTransition | JournalArtifact | JournalClaimExpired
 ```
 
 ## Read values
 
 ```ts type-equiv
+/** Read-side value of one card, current state derived by journal replay. */
 interface DevCard {
   id: DevflowCardId
   /** Human title from the card file's frontmatter. */
@@ -84,6 +118,10 @@ interface DevCard {
   /** Artifact paths registered in the journal, in registration order. */
   artifacts: string[]
 }
+```
+
+```ts type-equiv
+/** Read filter accepted by {@link import('./index.ts').DevflowStore.list}. */
 interface CardFilter {
   /** Only cards currently at this location. */
   stage?: CardLocation
@@ -92,7 +130,7 @@ interface CardFilter {
 
 ## Service behavior
 
-The abstract [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition specifies journal-authoritative `list`/`read` with fail-loud invalid journals and warn-and-override projection drift, the explicit `resolve` request/spec split, the `transition` pipeline (revision CAS → edge legality → the `devflow/transition` waterfall → journal append as the only commit point → projection rewrite → `devflow/stage-changed`), and the exclusive `claim` lease. [`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) is the file Service Provider; [`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.md) is the model-facing Consumer and [`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.md) the gate policy on the waterfall — command gates plus one-shot human approvals over the interaction plane, with unreachable-responder moves parked `blocked` for a human.
+The abstract [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition specifies journal-authoritative `list`/`read` with fail-loud invalid journals and warn-and-override projection drift, the explicit `resolve` request/spec split, the `transition` pipeline (revision CAS → edge legality → the `devflow/transition` waterfall → journal append as the only commit point → projection rewrite → `devflow/stage-changed`), and the exclusive `claim` lease. [`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) is the file Service Provider; [`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.md) is the model-facing Consumer and [`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.md) the gate policy on the waterfall — command gates plus one-shot human approvals over the interaction plane, with unreachable-responder moves parked `blocked` for a human. [`dsh-devflow-driver`](../../packages/devflow/devflow-driver/README.md) claims stage work on `devflow/stage-changed` and drives it through subagent executors; [`dsh-command-devflow`](../../packages/devflow/command-devflow/README.md) is the deterministic `/devflow` intervention plane — board and card views, moves through the same executor (gates still decide), forced lease takeover, and `archiveDone` archiving; the Web session header renders the board read-only over the Remote `devflow` namespace ([`dsh-client-ui-devflow`](../../packages/client/ui-devflow/README.md)).
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -162,6 +200,14 @@ abstract claim(id: DevflowCardId, owner: DevActor, options?: ClaimOptions): Prom
  * @returns the outcome; domain rejections resolve with `ok: false`.
  */
 abstract attachArtifact(request: ArtifactRequest): Promise<ArtifactResult>
+
+/**
+ * Move every `done` card out of the active set into the archive, keyed by
+ * the month of its last journal entry. Archived cards leave {@link list}
+ * but keep their complete journal.
+ * @returns the archived card ids, in id order.
+ */
+abstract archiveDone(): Promise<DevflowCardId[]>
 
 /**
  * Remote face of {@link list}; the decorator cannot mark the abstract

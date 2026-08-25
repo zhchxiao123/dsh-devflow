@@ -1,0 +1,137 @@
+/**
+ * ui-devflow plugin halves: the browser entry's dictionary and header-slot
+ * registrations against the real SlotRegistry (with fiber teardown proving
+ * removal — HMR safety), the Remote fetch wiring, the inert node entry, and
+ * the invariant companion's ownership reservation.
+ */
+import { Context } from '@deepseek-ai/cordis'
+import { describe, expect, it } from 'vitest'
+import InvariantRegistry from '@deepseek-ai/dsh-invariants'
+import { SlotRegistry } from '@deepseek-ai/dsh-client-runtime/client'
+import { stubSettingsScope } from '@deepseek-ai/dsh-client-test-runtime'
+import { apply as applyLocale, inject as localeInject } from '@deepseek-ai/dsh-client-locale/client'
+import { apply, inject } from '../src/client/index.ts'
+import type { DevflowBoardInjected } from '../src/client/index.ts'
+import { apply as applyNode } from '../src/index.ts'
+import * as DevflowInvariant from '../src/invariant.ts'
+import { en, NS, zh } from '../src/client/locales.ts'
+
+/** Slot ledger reader: entry ids currently registered in the header list. */
+function headerEntryIds(ctx: Context): (string | undefined)[] {
+  return ctx.slots
+    .entries('conversation.session.header.actions')
+    .map(entry => entry.options.id)
+}
+
+interface Bench {
+  ctx: Context
+  fiber: ReturnType<Context['plugin']>
+  listCalls: number
+  listeners: (() => void)[]
+}
+
+/** Boot the browser half over a real slot tree and a scripted Remote devflow namespace. */
+async function bench(listResult: () => unknown): Promise<Bench> {
+  const ctx = new Context()
+  const state: Bench = { ctx, fiber: undefined as never, listCalls: 0, listeners: [] }
+  await ctx.plugin(SlotRegistry).await()
+  ctx.slots.register({
+    name: 'root',
+    children: {
+      'conversation.session.header.actions': { kind: 'list', scope: 'session' },
+    },
+  } as never, () => null)
+  ctx.provide('sessions', {})
+  ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
+  ctx.provide('remote', {
+    devflow: {
+      list: () => {
+        state.listCalls += 1
+        return Promise.resolve(listResult())
+      },
+    },
+    $on: (_event: string, listener: () => void) => {
+      state.listeners.push(listener)
+      return () => {}
+    },
+  } as never)
+  ctx.provide('settingsScope', { bind: () => stubSettingsScope().scope } as never)
+  await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
+  ctx.locale.setLocale('zh')
+  state.fiber = ctx.plugin({ inject: [...inject], apply })
+  await state.fiber.await()
+  return state
+}
+
+describe('ui-devflow browser half', () => {
+  it('declares the services it binds', () => {
+    expect(inject).toEqual(['sessions', 'slots', 'locale', 'remote'])
+  })
+
+  it('registers the header action, and fiber teardown removes it (HMR safety)', async () => {
+    const { ctx, fiber } = await bench(() => ({ ok: true, value: [] }))
+    expect(headerEntryIds(ctx)).toContain('devflow-board')
+    // The registration-side seat hands the renderer the plugin-owned board store.
+    const entry = ctx.slots
+      .entries('conversation.session.header.actions')
+      .find(candidate => candidate.options.id === 'devflow-board')
+    const seat = (entry?.inject as (() => DevflowBoardInjected) | undefined)?.()
+    expect(seat?.hooks.devflowBoard.getSnapshot()).toEqual({ cards: [] })
+    await fiber.dispose()
+    expect(headerEntryIds(ctx)).not.toContain('devflow-board')
+  })
+
+  it('fetches at activation and once per forwarded stage-changed event', async () => {
+    const state = await bench(() => ({ ok: true, value: [] }))
+    expect(state.listCalls).toBe(1)
+    expect(state.listeners).toHaveLength(1)
+    state.listeners[0]!()
+    expect(state.listCalls).toBe(2)
+    await state.fiber.dispose()
+  })
+
+  it('contains a failed or rejected fetch instead of breaking activation', async () => {
+    let mode: 'error' | 'throw' = 'error'
+    const state = await bench(() => {
+      if (mode === 'throw') throw new Error('wire down')
+      return { ok: false, error: { code: 'internal', message: 'absent' } }
+    })
+    expect(state.listCalls).toBe(1)
+    mode = 'throw'
+    state.listeners[0]!()
+    expect(state.listCalls).toBe(2)
+    await state.fiber.dispose()
+  })
+
+  it('registers both dictionaries under its own namespace and releases them with the fiber', async () => {
+    const { ctx, fiber } = await bench(() => ({ ok: true, value: [] }))
+    const translate = ctx.locale.bind(NS)
+    expect(translate('board.aria')).toBe(zh['board.aria'])
+    ctx.locale.setLocale('en')
+    expect(translate('board.aria')).toBe(en['board.aria'])
+    await fiber.dispose()
+    expect(translate('board.aria')).not.toBe(en['board.aria'])
+  })
+
+  it('keeps the English dictionary key-identical to the Chinese source of truth', () => {
+    expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort())
+  })
+})
+
+describe('ui-devflow node half', () => {
+  it('contributes no host behavior', () => {
+    expect(applyNode).not.toThrow()
+  })
+})
+
+describe('ui-devflow invariant companion', () => {
+  it('reserves package ownership under its declared companion name', async () => {
+    const ctx = new Context()
+    await ctx.plugin(InvariantRegistry, { enabled: true })
+    const fiber = ctx.plugin(DevflowInvariant)
+    await fiber.await()
+    expect(DevflowInvariant.name).toBe('client-ui-devflow-invariant')
+    expect(DevflowInvariant.inject).toEqual(['invariants'])
+    await fiber.dispose()
+  })
+})

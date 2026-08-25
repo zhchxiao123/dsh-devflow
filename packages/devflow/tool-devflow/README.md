@@ -33,4 +33,4 @@ Prefix-stable while the plugin scope is unchanged; activation or disposal may in
 ## Known Limitations and Deferred Work
 
 - **No editor follow-along locations** — presenters are pure functions of call arguments and the card path is provider deployment state, so `presentCall` cannot name the card file; the show result carries `path` instead.
-- **A taken lease is never heartbeated by the tool** — `devflow_take` claims but holds no background heartbeat, so lease-staleness policy (arriving with the stage-driver slice) will see a long-running take as stale.
+- **A taken lease is never heartbeated by the tool** — `devflow_take` claims but holds no background heartbeat, so the [driver's](../devflow-driver/README.md) `claimStaleAfterMs` policy or a `/devflow takeover` will see a long-running take as stale.

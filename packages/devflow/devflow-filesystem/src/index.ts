@@ -10,7 +10,7 @@
  * @module @deepseek-ai/dsh-devflow-filesystem
  */
 
-import { appendFile, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -152,6 +152,34 @@ export class FilesystemDevflowStore extends DevflowStore {
    */
   attachArtifact(request: ArtifactRequest): Promise<ArtifactResult> {
     return this.serialized(request.id, () => this.commitArtifact(request))
+  }
+
+  /**
+   * Move every `done` card into `archive/<YYYY-MM>/<id>/`, keyed by the month
+   * of its last journal entry. The card directory moves whole, so the journal
+   * and artifacts stay intact and `list` (which scans only `tasks/`) no longer
+   * reports the card.
+   * @returns the archived card ids, in id order.
+   */
+  async archiveDone(): Promise<DevflowCardId[]> {
+    const archived: DevflowCardId[] = []
+    for (const card of await this.list({ stage: 'done' })) {
+      await this.serialized(card.id, async () => {
+        const journalPath = join(this.root, 'tasks', card.id, 'journal.jsonl')
+        const text = await readRequired(journalPath, `card ${card.id}`)
+        /* v8 ignore next -- `split` always yields at least one element, so `.at(-1)` cannot miss. */
+        const lastLine = text.trim().split('\n').at(-1) ?? ''
+        const last = JSON.parse(lastLine) as { at?: string }
+        const month = typeof last.at === 'string' && /^\d{4}-\d{2}/.test(last.at)
+          ? last.at.slice(0, 7)
+          : new Date().toISOString().slice(0, 7)
+        const destinationDir = join(this.root, 'archive', month)
+        await mkdir(destinationDir, { recursive: true })
+        await rename(join(this.root, 'tasks', card.id), join(destinationDir, card.id))
+      })
+      archived.push(card.id)
+    }
+    return archived
   }
 
   private async commitArtifact(request: ArtifactRequest): Promise<ArtifactResult> {

@@ -102,6 +102,14 @@ export abstract class DevflowStore extends TypertRemoteService {
   abstract attachArtifact(request: ArtifactRequest): Promise<ArtifactResult>
 
   /**
+   * Move every `done` card out of the active set into the archive, keyed by
+   * the month of its last journal entry. Archived cards leave {@link list}
+   * but keep their complete journal.
+   * @returns the archived card ids, in id order.
+   */
+  abstract archiveDone(): Promise<DevflowCardId[]>
+
+  /**
    * Remote face of {@link list}; the decorator cannot mark the abstract
    * member, so this concrete adapter carries the identical contract.
    * @param filter - optional narrowing; omitted lists every card.

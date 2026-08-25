@@ -19,7 +19,7 @@ Harness 没有任何跨会话、跨 agent 的研发工作记录：todo 是会话
 
 journal 是权威、frontmatter 是投影：读取回放 journal（`foldJournal` 强制 revision 连续、created 首条、从当前位置出发、blocked 精确恢复），结构非法的 journal 以指明文件与行号的错误使读取失败，投影漂移被告警并覆盖。这与 session log 的 event-sourcing 姿势同构，后续切片可以在"model-visible ⟺ logged"不破的前提下记录 agent 触发的流转。
 
-写路径在 journal 追加处提交：`transition` 依次执行 revision CAS、边合法性与 `devflow/transition` waterfall（门禁扩展点），随后追加、重写投影（失败仅告警）并 emit `devflow/stage-changed`，其 revision 单调不变量由 Definition 伴生插件拥有。领域拒绝以稳定 code 解析而非 reject，镜像 shell 缝的结果姿态。`claim` 是带心跳与幂等释放的 `O_EXCL` 租约文件——跨进程互斥机制，因为 journal 追加本身没有文件锁。模型侧变更工具（`devflow_take`、`devflow_transition`）要求归属 agent 会话，并把每次已提交移动记录为 `devflow/transition` Session 事件，在 `.devflow` journal 保持权威的同时维持"model-visible ⟺ logged"。按仓库的 dead-vocabulary 门禁，事件词汇与它的第一个 dispatcher 同切片声明。阶段驱动器（`dsh-devflow-driver`）是 subagent 缝之上的排队 Consumer：一个合成的、从不被提示的父 agent 锚定谱系，每个被派发子代理以卡片为目标外加固定工具契约，子代理运行期间租约心跳续约，失败把卡片停驻 `blocked`，revision 倒退触发静默重扫。本期交付单一执行体（一次性 subagent）；PRD 的 `goal` 与 Ralph 执行体推迟到驱动器能为每张卡拥有活跃宿主 agent。UI 作为 PRD 的后续切片落地。
+写路径在 journal 追加处提交：`transition` 依次执行 revision CAS、边合法性与 `devflow/transition` waterfall（门禁扩展点），随后追加、重写投影（失败仅告警）并 emit `devflow/stage-changed`，其 revision 单调不变量由 Definition 伴生插件拥有。领域拒绝以稳定 code 解析而非 reject，镜像 shell 缝的结果姿态。`claim` 是带心跳与幂等释放的 `O_EXCL` 租约文件——跨进程互斥机制，因为 journal 追加本身没有文件锁。模型侧变更工具（`devflow_take`、`devflow_transition`）要求归属 agent 会话，并把每次已提交移动记录为 `devflow/transition` Session 事件，在 `.devflow` journal 保持权威的同时维持"model-visible ⟺ logged"。按仓库的 dead-vocabulary 门禁，事件词汇与它的第一个 dispatcher 同切片声明。阶段驱动器（`dsh-devflow-driver`）是 subagent 缝之上的排队 Consumer：一个合成的、从不被提示的父 agent 锚定谱系，每个被派发子代理以卡片为目标外加固定工具契约，子代理运行期间租约心跳续约，失败把卡片停驻 `blocked`，revision 倒退触发静默重扫。本期交付单一执行体（一次性 subagent）；PRD 的 `goal` 与 Ralph 执行体推迟到驱动器能为每张卡拥有活跃宿主 agent。读取面经 Remote BFF 抵达浏览器：`DevflowStore` 继承 `TypertRemoteService` 并以 `@Remote` 适配 `list`/`read`，API 层转发 `devflow/stage-changed`，`dsh-client-ui-devflow` 贡献一个只读的会话头部看板动作——激活时取一次、每次转发事件再取一次——没有写通道，因为审批应答已经走既有的审批 composer，而所有变更都属于模型工具或命令平面。这个确定性平面是 `dsh-command-devflow`：`/devflow`（看板）、`show`、`move`（按卡片当前 revision 经普通执行器，门禁照常裁决）、`takeover`（任何过去的心跳都算过期；驱逐以 `claim-expired` 入 journal，过期持有者的下一次提交过不了 CAS）、以及经能力缝 `archiveDone` 的 `archive`——它把每张 `done` 卡的目录按最后一条 journal 的月份整体 rename 进 `archive/<YYYY-MM>/<id>/`。所有命令效果都携带 `command devflow` journal actor。
 
 ## Alternatives considered
 
@@ -29,4 +29,4 @@ journal 是权威、frontmatter 是投影：读取回放 journal（`foldJournal`
 
 ## Consequences
 
-人可以手改卡片，Provider 以 journal 收敛而非信任编辑——换来了可审计性，代价是每张卡必须有 journal 文件，且 fail-loud 读取会让畸形 journal 阻塞该卡直到修复。把所有拒绝放进 executor（CAS、边、打回理由、门禁否决）换来了无法绕过的强制执行，代价是每次移动都要经过 waterfall 分发。驱动器的单执行体范围换来了尽早贯通的端到端流水线，同时推迟了按卡宿主 agent；在那之前缺少 devflow 工具的被驱动子代理只能汇报，卡片原地不动。
+人可以手改卡片，Provider 以 journal 收敛而非信任编辑——换来了可审计性，代价是每张卡必须有 journal 文件，且 fail-loud 读取会让畸形 journal 阻塞该卡直到修复。把所有拒绝放进 executor（CAS、边、打回理由、门禁否决）换来了无法绕过的强制执行，代价是每次移动都要经过 waterfall 分发。驱动器的单执行体范围换来了尽早贯通的端到端流水线，同时推迟了按卡宿主 agent；在那之前缺少 devflow 工具的被驱动子代理只能汇报，卡片原地不动。归档只写不读——没有缝操作能列出或恢复归档卡——而强制接管的过期判断是严格的年龄比较，同一毫秒或未来时间戳的心跳仍算存活。

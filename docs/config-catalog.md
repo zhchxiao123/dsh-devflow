@@ -575,6 +575,70 @@ export interface Config {
 
 Source: [`packages/credentials/credentials-local/src/index.ts:64`](../packages/credentials/credentials-local/src/index.ts)
 
+<a id="deepseek-aidsh-devflow-driver"></a>
+
+## `@deepseek-ai/dsh-devflow-driver`
+
+Requires: `devflow` · `subagents` · `agents`
+
+```ts config-catalog
+/** Stage-driver configuration. */
+export interface Config {
+  /** Dispatch per entered stage; unlisted stages are not driven. `done` and `blocked` cannot be driven. */
+  stages?: Record<string, StageDispatch>
+  /** Required cap on concurrently driven cards; further cards queue in arrival order. */
+  maxConcurrentCards: number
+  /** Lease heartbeats older than this are taken over (journaled `claim-expired`). */
+  claimStaleAfterMs?: number
+}
+
+/** One stage's dispatch target. */
+export interface StageDispatch {
+  /** Registered subagent provider started for cards entering this stage. */
+  provider: string
+  /** Stage instructions prepended to the card objective in the child prompt. */
+  instructions?: string
+}
+```
+
+Source: [`packages/devflow/devflow-driver/src/index.ts:37`](../packages/devflow/devflow-driver/src/index.ts)
+
+<a id="deepseek-aidsh-devflow-filesystem"></a>
+
+## `@deepseek-ai/dsh-devflow-filesystem`
+
+```ts config-catalog
+/** Filesystem provider configuration. */
+export interface Config {
+  /** Devflow root directory; a relative path resolves against the process cwd. */
+  root?: string
+}
+```
+
+Source: [`packages/devflow/devflow-filesystem/src/index.ts:38`](../packages/devflow/devflow-filesystem/src/index.ts)
+
+<a id="deepseek-aidsh-devflow-gates"></a>
+
+## `@deepseek-ai/dsh-devflow-gates`
+
+Requires: `shell`
+
+```ts config-catalog
+/** Gate configuration; edge keys use the `from->to` form, e.g. `developing->reviewing`. */
+export interface Config {
+  /** Global gate commands per edge; every command must exit 0 for the move to proceed. */
+  edges?: Record<string, string[]>
+  /** Per-card overrides: card id → edge → commands, replacing the global list for that edge. */
+  cards?: Record<string, Record<string, string[]>>
+  /** Edges requiring a one-shot human approval (after the edge's commands pass). */
+  approvals?: string[]
+  /** Character cap for the failure-output summary carried in a veto reason. */
+  maxFailureOutputChars?: number
+}
+```
+
+Source: [`packages/devflow/devflow-gates/src/index.ts:25`](../packages/devflow/devflow-gates/src/index.ts)
+
 <a id="deepseek-aidsh-e2b"></a>
 
 ## `@deepseek-ai/dsh-e2b`
@@ -3236,6 +3300,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-client-ui-conversation` ([`packages/client/ui-conversation/src/index.ts`](../packages/client/ui-conversation/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-cordis` ([`packages/extensions/ui-cordis/src/index.ts`](../packages/extensions/ui-cordis/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-deliverables` — requires `systemPrompt` ([`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts))
+- `@deepseek-ai/dsh-client-ui-devflow` ([`packages/client/ui-devflow/src/index.ts`](../packages/client/ui-devflow/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-directory-picker-browse` ([`packages/client/ui-directory-picker-browse/src/index.ts`](../packages/client/ui-directory-picker-browse/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-directory-picker-native` ([`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-goal` ([`packages/client/ui-goal/src/index.ts`](../packages/client/ui-goal/src/index.ts))
@@ -3263,6 +3328,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-client-ui-workflow-run` ([`packages/client/ui-workflow-run/src/index.ts`](../packages/client/ui-workflow-run/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-workspace` ([`packages/client/ui-workspace/src/index.ts`](../packages/client/ui-workspace/src/index.ts))
 - `@deepseek-ai/dsh-command-compact` — requires `commands` · `compaction` ([`packages/compaction/command-compact/src/index.ts`](../packages/compaction/command-compact/src/index.ts))
+- `@deepseek-ai/dsh-command-devflow` — requires `commands` · `devflow` ([`packages/devflow/command-devflow/src/index.ts`](../packages/devflow/command-devflow/src/index.ts))
 - `@deepseek-ai/dsh-command-feedback` — requires `commands` ([`packages/feedback/command-feedback/src/index.ts`](../packages/feedback/command-feedback/src/index.ts))
 - `@deepseek-ai/dsh-command-goal` — requires `commands` · `goals` ([`packages/goal/command-goal/src/index.ts`](../packages/goal/command-goal/src/index.ts))
 - `@deepseek-ai/dsh-commands` ([`packages/interaction/commands/src/index.ts`](../packages/interaction/commands/src/index.ts))
@@ -3289,6 +3355,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-tool-ask-user` — requires `tools` · `userQuestions` ([`packages/interaction/tool-ask-user/src/index.ts`](../packages/interaction/tool-ask-user/src/index.ts))
 - `@deepseek-ai/dsh-tool-call-timeout-policy` — requires `tools` ([`packages/guard/timeout-policy/src/index.ts`](../packages/guard/timeout-policy/src/index.ts))
 - `@deepseek-ai/dsh-tool-cordis` — requires `tools` · `systemPrompt` · `dynamicCordisRunner` · `cordisInspect` ([`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts))
+- `@deepseek-ai/dsh-tool-devflow` — requires `tools` · `devflow` ([`packages/devflow/tool-devflow/src/index.ts`](../packages/devflow/tool-devflow/src/index.ts))
 - `@deepseek-ai/dsh-tool-subagent-control` — requires `tools` · `subagents` ([`packages/subagent/tool-subagent-control/src/index.ts`](../packages/subagent/tool-subagent-control/src/index.ts))
 - `@deepseek-ai/dsh-user-questions` ([`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts))
 - `@deepseek-ai/dsh-workspace` — requires `storageDomain` · `sessionPersistence` ([`packages/workspace/workspace/src/index.ts`](../packages/workspace/workspace/src/index.ts))
@@ -3301,6 +3368,7 @@ Abstract service classes — a deployment loads a concrete implementation packag
 - `@deepseek-ai/dsh-code-runtime` — abstract `CodeRuntime` ([`packages/code-runtime/code-runtime/src/index.ts`](../packages/code-runtime/code-runtime/src/index.ts))
 - `@deepseek-ai/dsh-compaction` — abstract `CompactionEngine` ([`packages/compaction/compaction/src/index.ts`](../packages/compaction/compaction/src/index.ts))
 - `@deepseek-ai/dsh-credentials` — abstract `CredentialProvider` ([`packages/credentials/credentials/src/index.ts`](../packages/credentials/credentials/src/index.ts))
+- `@deepseek-ai/dsh-devflow` — abstract `DevflowStore` ([`packages/devflow/devflow/src/index.ts`](../packages/devflow/devflow/src/index.ts))
 - `@deepseek-ai/dsh-file-reference` — abstract `FileReferenceService` ([`packages/context/file-reference/src/index.ts`](../packages/context/file-reference/src/index.ts))
 - `@deepseek-ai/dsh-fs` — abstract `FileSystem` ([`packages/fs/fs/src/index.ts`](../packages/fs/fs/src/index.ts))
 - `@deepseek-ai/dsh-host-directory-picker` — abstract `DirectoryPicker` ([`packages/host/directory-picker/src/index.ts`](../packages/host/directory-picker/src/index.ts))

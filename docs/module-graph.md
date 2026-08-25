@@ -185,6 +185,7 @@ flowchart TD
     pkg_credentials_local["credentials-local"]
   end
   subgraph group_devflow["packages/devflow"]
+    pkg_command_devflow["command-devflow"]
     pkg_devflow["devflow"]
     pkg_devflow_driver["devflow-driver"]
     pkg_devflow_filesystem["devflow-filesystem"]
@@ -688,6 +689,9 @@ flowchart TD
   pkg_tmux_context --> pkg_invariants
   pkg_tmux_context --> pkg_session
   pkg_tmux_context --> pkg_shell
+  pkg_command_devflow --> pkg_commands
+  pkg_command_devflow --> pkg_devflow
+  pkg_command_devflow --> pkg_invariants
   pkg_devflow_gates --> pkg_agent
   pkg_devflow_gates --> pkg_devflow
   pkg_devflow_gates --> pkg_invariants
@@ -1607,6 +1611,7 @@ flowchart TD
 | [`headless`](../packages/bundle/headless) | `bundle` | [`agent`](../packages/core/agent), [`agent-default-model`](../packages/core/agent-default-model), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session) |
 | [`compaction`](../packages/compaction/compaction) | `compaction` | [`brand`](../packages/util/brand), [`commands`](../packages/interaction/commands), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session) |
 | [`tmux-context`](../packages/context/tmux-context) | `context` | [`agent`](../packages/core/agent), [`invariants`](../packages/runtime-diagnostics/invariants), [`session`](../packages/core/session), [`shell`](../packages/shell/shell) |
+| [`command-devflow`](../packages/devflow/command-devflow) | `devflow` | [`commands`](../packages/interaction/commands), [`devflow`](../packages/devflow/devflow), [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`devflow-gates`](../packages/devflow/devflow-gates) | `devflow` | [`agent`](../packages/core/agent), [`devflow`](../packages/devflow/devflow), [`invariants`](../packages/runtime-diagnostics/invariants), [`session`](../packages/core/session), [`shell`](../packages/shell/shell), [`user-approval`](../packages/interaction/user-approval) |
 | [`fs-e2b`](../packages/e2b/fs-e2b) | `e2b` | [`e2b`](../packages/e2b/e2b), [`fs`](../packages/fs/fs), [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`command-feedback`](../packages/feedback/command-feedback) | `feedback` | [`anonymous-user-id`](../packages/identity/anonymous-user-id), [`commands`](../packages/interaction/commands), [`invariants`](../packages/runtime-diagnostics/invariants), [`session`](../packages/core/session), [`session-telemetry`](../packages/session/session-telemetry) |

@@ -26,15 +26,18 @@ export const inject = ['tools', 'devflow']
 /** Card locations offered in the model-facing stage filter. */
 const LOCATIONS = [...DEV_STAGES, 'blocked'] as const
 
+/** Summary fields shared by the list rows and the show result. */
+const CARD_SUMMARY_PROPERTIES = {
+  id: { type: 'string', required: true },
+  title: { type: 'string', required: true },
+  stage: { type: 'string', required: true, enum: [...LOCATIONS] },
+  stageRevision: { type: 'integer', required: true },
+} as const
+
 const CARD_SUMMARY_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  properties: {
-    id: { type: 'string', required: true },
-    title: { type: 'string', required: true },
-    stage: { type: 'string', required: true, enum: [...LOCATIONS] },
-    stageRevision: { type: 'integer', required: true },
-  },
+  properties: CARD_SUMMARY_PROPERTIES,
 } as const
 
 function summarize(card: DevCard): { id: string; title: string; stage: CardLocation; stageRevision: number } {
@@ -140,10 +143,7 @@ export function apply(ctx: Context): void {
         type: 'object',
         additionalProperties: false,
         properties: {
-          id: { type: 'string', required: true },
-          title: { type: 'string', required: true },
-          stage: { type: 'string', required: true, enum: [...LOCATIONS] },
-          stageRevision: { type: 'integer', required: true },
+          ...CARD_SUMMARY_PROPERTIES,
           blockedFrom: { type: 'string', enum: [...DEV_STAGES] },
           path: { type: 'string', required: true },
           artifacts: { type: 'array', required: true, items: { type: 'string' } },
