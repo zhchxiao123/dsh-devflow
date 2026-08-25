@@ -274,7 +274,10 @@ describe('FilesystemDevflowStore artifacts', () => {
     const projected = await readFile(join(root, 'tasks', '0014-n', 'card.md'), 'utf8')
     expect(projected).toContain('stageRevision: 3')
 
-    expect((await move(store, '0014-n', 'blocked' as never, 3, { reason: 'pause' })).ok).toBe(true)
+    const paused = await store.transition(store.resolve({
+      id, to: 'blocked', expectedRevision: 3, by: HUMAN, reason: 'pause',
+    }))
+    expect(paused.ok).toBe(true)
     const blocked = await store.attachArtifact({ id, path: 'artifacts/late.md', expectedRevision: 4, by: HUMAN })
     expect(blocked).toMatchObject({ ok: false, code: 'illegal-edge' })
     expect((blocked as { message: string }).message).toContain('while "blocked"')
