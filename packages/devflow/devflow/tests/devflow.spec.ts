@@ -1,6 +1,7 @@
 // Behavior of the seam vocabulary: journal decoding rejects malformed durable
 // entries, replay derives current state and enforces stream invariants, and the
 // abstract service registers/unregisters as `ctx.devflow` with the fiber.
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import DevflowStore, { decodeJournalEntry, DevflowCardId, foldJournal } from '@deepseek-ai/dsh-devflow'
@@ -113,7 +114,10 @@ describe('foldJournal', () => {
 })
 
 class StubStore extends DevflowStore {
-  list(_filter?: CardFilter): Promise<DevCard[]> {
+  readonly listedRoots: (string | undefined)[] = []
+
+  list(_filter?: CardFilter, root?: string): Promise<DevCard[]> {
+    this.listedRoots.push(root)
     return Promise.resolve([])
   }
 
@@ -173,5 +177,45 @@ describe('DevflowStore service registration', () => {
     const store = ctx.get('devflow') as StubStore
     await expect(store.remoteExportList()).resolves.toEqual([])
     await expect(store.remoteExportRead(DevflowCardId('0001-missing'))).rejects.toThrow('no card 0001-missing')
+    // No session id means the store's default root.
+    expect(store.listedRoots).toEqual([undefined])
+  })
+
+  it('resolves a viewing session to its workspace devflow root on the Remote faces', async () => {
+    const ctx = new Context()
+    ctx.provide('sessions', {
+      get: (id: string) => id === 'ses-live'
+        ? { header: { cwd: '/workspaces/alpha' } }
+        : undefined,
+    } as never)
+    ctx.provide('sessionPersistence', {
+      inspect: (id: string) => {
+        if (id === 'ses-cold') return Promise.resolve({ meta: { cwd: '/workspaces/beta' } })
+        if (id === 'ses-rootless') return Promise.resolve({ meta: {} })
+        return Promise.reject(new Error('absent'))
+      },
+    } as never)
+    await ctx.plugin(StubStore).await()
+    const store = ctx.get('devflow') as StubStore
+
+    await store.remoteExportList(undefined, 'ses-live')
+    await store.remoteExportList({ stage: 'draft' }, 'ses-cold')
+    // A session without a cwd falls back to the default root.
+    await store.remoteExportList(undefined, 'ses-rootless')
+    expect(store.listedRoots).toEqual([
+      join('/workspaces/alpha', '.devflow'),
+      join('/workspaces/beta', '.devflow'),
+      undefined,
+    ])
+
+    // An unknown session is a stable rejection, not a silent default-root read.
+    await expect(store.remoteExportList(undefined, 'ses-unknown')).rejects.toThrow(/unknown session/)
+  })
+
+  it('rejects Remote session resolution when no session service is composed', async () => {
+    const ctx = new Context()
+    await ctx.plugin(StubStore).await()
+    const store = ctx.get('devflow') as StubStore
+    await expect(store.remoteExportList(undefined, 'ses-any')).rejects.toThrow(/no session service/)
   })
 })

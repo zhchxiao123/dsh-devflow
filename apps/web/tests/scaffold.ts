@@ -814,6 +814,7 @@ export async function seedSession(
   fixtureText: string,
   id: string,
   agentPreset?: string,
+  cwd?: string,
 ): Promise<SessionId> {
   const decoded = parseSeedFixture(realizeSeedFixture(scaffold, fixtureText, id))
   const events = decoded.events
@@ -826,7 +827,9 @@ export async function seedSession(
     version: SESSION_FORMAT_VERSION,
     id: SessionId(id),
     createdAt: Date.now() - 60_000,
-    cwd: scaffold.workspaceCwd,
+    // A scenario may pin the seed to its own workspace directory (e.g. the
+    // multi-workspace devflow board); the scaffold workspace stays the default.
+    cwd: cwd ?? scaffold.workspaceCwd,
     delegationDepth: 0,
     ...agentPreset === undefined ? {} : { agentPreset },
   }

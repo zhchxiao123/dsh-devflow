@@ -18,6 +18,7 @@ const t: DevflowBoardActionProps['t'] = makeTranslate(zh)
 
 function card(over: Omit<Partial<DevCard>, 'id'> & { id: string }): DevCard {
   return {
+    root: '/workspace/.devflow',
     title: `Card ${over.id}`,
     stage: 'developing',
     stageRevision: 4,

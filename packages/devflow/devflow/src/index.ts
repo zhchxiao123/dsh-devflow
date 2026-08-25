@@ -7,8 +7,14 @@
  * @module @deepseek-ai/dsh-devflow
  */
 
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+// Type-only: resolve the optional `ctx.sessions` and `ctx.sessionPersistence`
+// lookups the Remote faces use for session-to-root resolution.
+import type {} from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {
   ArtifactRequest,
   ArtifactResult,
@@ -136,26 +142,63 @@ export abstract class DevflowStore extends TypertRemoteService {
   abstract archiveDone(root?: string): Promise<DevflowCardId[]>
 
   /**
-   * Remote face of {@link list}; the decorator cannot mark the abstract
-   * member, so this concrete adapter carries the identical contract.
+   * Remote face of {@link list}, scoped to the viewing session's workspace.
    * @param filter - optional narrowing; omitted lists every card.
+   * @param sessionId - the viewing session; its workspace resolves host-side
+   *   to the devflow root, so the wire never carries a file path. Omitted
+   *   lists the default root.
    * @returns cards ordered by id.
    */
   @Remote('list')
-  remoteExportList(filter?: CardFilter): Promise<DevCard[]> {
-    return this.list(filter)
+  async remoteExportList(filter?: CardFilter, sessionId?: string): Promise<DevCard[]> {
+    return this.list(filter, await this.sessionRoot(sessionId))
   }
 
   /**
-   * Remote face of {@link read}; the decorator cannot mark the abstract
-   * member, so this concrete adapter carries the identical contract.
+   * Remote face of {@link read}, scoped to the viewing session's workspace.
    * @param id - the card id (its directory name).
+   * @param sessionId - the viewing session; resolved like {@link remoteExportList}.
    * @returns the card with journal-derived current state.
    */
   @Remote('read')
-  remoteExportRead(id: DevflowCardId): Promise<DevCard> {
-    return this.read(id)
+  async remoteExportRead(id: DevflowCardId, sessionId?: string): Promise<DevCard> {
+    return this.read(id, await this.sessionRoot(sessionId))
   }
+
+  /**
+   * Resolve a viewing session into its workspace devflow root: the live or
+   * persisted session's header cwd maps to `<cwd>/.devflow`, and a session
+   * without a cwd derives no root (the implementation default applies). The
+   * browser sends only the session id — this host-side step is what keeps
+   * file paths off the Remote wire.
+   * @param sessionId - the viewing session, or `undefined` for the default root.
+   * @returns the derived root, or `undefined` when none derives.
+   * @throws {Error} for an unknown session, or when no session service is composed.
+   */
+  protected async sessionRoot(sessionId: string | undefined): Promise<string | undefined> {
+    if (sessionId === undefined) return undefined
+    // The wire delivers the id as a validated string; the brand is this
+    // process's own session vocabulary.
+    const id = sessionId as SessionId
+    const live = this.ctx.get('sessions')?.get(id)
+    if (live !== undefined) return rootOfCwd(live.header.cwd)
+    const persistence = this.ctx.get('sessionPersistence')
+    if (persistence === undefined) {
+      throw new Error(`devflow: cannot resolve session ${sessionId}: no session service is composed`)
+    }
+    let cwd: string | undefined
+    try {
+      cwd = (await persistence.inspect(id)).meta.cwd
+    } catch (error) {
+      throw new Error(`devflow: unknown session ${sessionId}`, { cause: error })
+    }
+    return rootOfCwd(cwd)
+  }
+}
+
+/** The workspace's devflow root for a session cwd; no cwd derives no root. */
+function rootOfCwd(cwd: string | undefined): string | undefined {
+  return cwd === undefined ? undefined : join(cwd, '.devflow')
 }
 
 export default DevflowStore

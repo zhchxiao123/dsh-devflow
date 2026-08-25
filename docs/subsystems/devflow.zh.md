@@ -235,20 +235,22 @@ abstract attachArtifact(request: ArtifactRequest): Promise<ArtifactResult>
 abstract archiveDone(root?: string): Promise<DevflowCardId[]>
 
 /**
- * Remote face of {@link list}; the decorator cannot mark the abstract
- * member, so this concrete adapter carries the identical contract.
+ * Remote face of {@link list}, scoped to the viewing session's workspace.
  * @param filter - optional narrowing; omitted lists every card.
+ * @param sessionId - the viewing session; its workspace resolves host-side
+ *   to the devflow root, so the wire never carries a file path. Omitted
+ *   lists the default root.
  * @returns cards ordered by id.
  */
-@Remote('list') remoteExportList(filter?: CardFilter): Promise<DevCard[]>
+@Remote('list') async remoteExportList(filter?: CardFilter, sessionId?: string): Promise<DevCard[]>
 
 /**
- * Remote face of {@link read}; the decorator cannot mark the abstract
- * member, so this concrete adapter carries the identical contract.
+ * Remote face of {@link read}, scoped to the viewing session's workspace.
  * @param id - the card id (its directory name).
+ * @param sessionId - the viewing session; resolved like {@link remoteExportList}.
  * @returns the card with journal-derived current state.
  */
-@Remote('read') remoteExportRead(id: DevflowCardId): Promise<DevCard>
+@Remote('read') async remoteExportRead(id: DevflowCardId, sessionId?: string): Promise<DevCard>
 ```
 
 Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)

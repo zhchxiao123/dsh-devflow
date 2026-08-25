@@ -1,6 +1,7 @@
 ---
 title: 'devflow 看板工作区过滤:Remote workspace 解析 + 会话联动 + 双工作区 e2e'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-26
 prd: .agents/prd/2026-08-26-devflow-workspace-binding-and-chat-creation.md
 ---
@@ -26,3 +27,9 @@ PRD:`.agents/prd/2026-08-26-devflow-workspace-binding-and-chat-creation.md`
 
 - `.scratch/devflow/008-chat-card-creation.md`(e2e 断言建卡实时出现依赖 create;card-created 转发已存在)
 - `.scratch/devflow/009-root-follows-caller.md`(Remote 面传递的 root 维度依赖缝多根化)
+
+## Resolution
+
+Shipped on branch worktree-devflow-prd, with one recorded design refinement: the Remote faces take the **viewing session's id**, not a separate workspace id. The board is always a session view, a grouped session's header cwd IS its workspace's canonical path, and one host-side resolution — live session registry first, else the persisted header via sessionPersistence, unknown session a stable rejection, cwd-less session the default root — covers grouped and ungrouped sessions through the same path the PRD prescribed for ungrouped ones. The browser therefore sends an id it already holds everywhere, no second identifier vocabulary crosses the wire, and no client code path can send a file path (root deliberately never rides CardFilter). The client scopes every fetch to the current selection and refetches once per real selection change (the sessions list store publishes far more often than the selection moves).
+
+Verified: Definition-level resolution tests (live cwd, persisted cwd, cwd-less fallback, unknown-session rejection, no-session-service rejection over the real Remote adapters) + browser-half tests (session-scoped fetch argument, selection-change refetch, no refetch on unrelated list publishes, teardown) + the rewritten two-workspace real-browser e2e: two seeded sessions with distinct workspace cwds each show exactly their own card, switching sessions switches the board, and a `/devflow move` committed through the deterministic command plane updates the open board live over the real gateway and forwarded stage-changed — the full wire chain the AC's gateway round-trip called for, exercised end to end (the scaffold's seedSession gained a per-seed cwd for this). Per-file coverage 100% on touched sources; typecheck, lint, doc-sync, build all green.

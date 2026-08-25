@@ -27,13 +27,30 @@ interface Bench {
   ctx: Context
   fiber: ReturnType<Context['plugin']>
   listCalls: number
+  /** The session id argument of each Remote list fetch, in call order. */
+  listSessions: (string | undefined)[]
   listeners: { event: string; listener: () => void }[]
+  /** Subscribers of the stubbed client sessions list store. */
+  sessionSubscribers: (() => void)[]
+  setCurrentSession: (id: string | undefined) => void
 }
 
 /** Boot the browser half over a real slot tree and a scripted Remote devflow namespace. */
 async function bench(listResult: () => unknown): Promise<Bench> {
   const ctx = new Context()
-  const state: Bench = { ctx, fiber: undefined as never, listCalls: 0, listeners: [] }
+  let current: string | undefined = 'ses-one'
+  const state: Bench = {
+    ctx,
+    fiber: undefined as never,
+    listCalls: 0,
+    listSessions: [],
+    listeners: [],
+    sessionSubscribers: [],
+    setCurrentSession: (id) => {
+      current = id
+      for (const notify of state.sessionSubscribers) notify()
+    },
+  }
   await ctx.plugin(SlotRegistry).await()
   ctx.slots.register({
     name: 'root',
@@ -41,11 +58,23 @@ async function bench(listResult: () => unknown): Promise<Bench> {
       'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
     },
   } as never, () => null)
-  ctx.provide('sessions', {})
+  ctx.provide('sessions', {
+    list: {
+      getSnapshot: () => ({ current }),
+      subscribe: (listener: () => void) => {
+        state.sessionSubscribers.push(listener)
+        return () => {
+          const index = state.sessionSubscribers.indexOf(listener)
+          if (index >= 0) state.sessionSubscribers.splice(index, 1)
+        }
+      },
+    },
+  } as never)
   ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
   const devflowNamespace = {
-    list: () => {
+    list: (_filter?: unknown, sessionId?: string) => {
       state.listCalls += 1
+      state.listSessions.push(sessionId)
       return Promise.resolve(listResult())
     },
   }
@@ -93,9 +122,27 @@ describe('ui-devflow browser half', () => {
     // board that the activation fetch could not reach.
     state.ctx.emit('connection/reset')
     expect(state.listCalls).toBe(4)
+    // Every fetch is scoped to the currently selected session.
+    expect(state.listSessions).toEqual(['ses-one', 'ses-one', 'ses-one', 'ses-one'])
     await state.fiber.dispose()
     state.ctx.emit('connection/reset')
     expect(state.listCalls).toBe(4)
+  })
+
+  it('refetches the board for the newly selected session, and only on a real selection change', async () => {
+    const state = await bench(() => ({ ok: true, value: [] }))
+    expect(state.listSessions).toEqual(['ses-one'])
+    state.setCurrentSession('ses-two')
+    expect(state.listSessions).toEqual(['ses-one', 'ses-two'])
+    // A list-store publish without a selection change does not refetch.
+    for (const notify of state.sessionSubscribers) notify()
+    expect(state.listCalls).toBe(2)
+    // Clearing the selection refetches the default board.
+    state.setCurrentSession(undefined)
+    expect(state.listSessions).toEqual(['ses-one', 'ses-two', undefined])
+    await state.fiber.dispose()
+    state.setCurrentSession('ses-three')
+    expect(state.listCalls).toBe(3)
   })
 
   it('contains a failed or rejected fetch instead of breaking activation', async () => {

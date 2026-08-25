@@ -2,12 +2,15 @@
  * Devflow board plugin, browser half: contributes one control in the session
  * header's right-aligned utility cluster whose popover renders the workspace
  * task board read-only from the page's top-right corner. The board arrives through
- * the Remote `devflow` namespace — one fetch per established connection
- * (`connection/reset`, which also fires on the first connect) and one per
- * forwarded `devflow/stage-changed` or `devflow/card-created` event — and lands in a declared store, so
- * the pill and the open panel always show one fetch's cards. The plugin issues
- * no mutations: card moves belong to the model tools and the `/devflow`
- * intervention plane.
+ * the Remote `devflow` namespace, scoped to the currently selected session —
+ * the fetch sends only that session's id and the host resolves its workspace
+ * to a devflow root, so switching sessions switches boards and no file path
+ * ever crosses the wire. It fetches once per established connection
+ * (`connection/reset`, which also fires on the first connect), once per real
+ * selection change, and once per forwarded `devflow/stage-changed` or
+ * `devflow/card-created` event — into a declared store, so the pill and the
+ * open panel always show one fetch's cards. The plugin issues no mutations:
+ * card moves belong to the model tools and the `/devflow` intervention plane.
  */
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { DevflowBoardAction } from './DevflowBoardAction.tsx'
@@ -47,9 +50,10 @@ export const inject = ['sessions', 'slots', 'locale', 'remote', 'remote.devflow'
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-devflow: dictionaries')
   const board = createBoardSource()
+  const currentSession = (): string | undefined => ctx.sessions.list.getSnapshot().current
   const refresh = async (): Promise<void> => {
     try {
-      const result = await ctx.remote.devflow.list()
+      const result = await ctx.remote.devflow.list(undefined, currentSession())
       board.set({ cards: result.ok ? result.value : undefined })
     } catch {
       // A composition without the Host devflow service (or a transient wire
@@ -57,6 +61,16 @@ export function apply(ctx: ClientContext): void {
       board.set({ cards: undefined })
     }
   }
+  // The board is a view of the selected session's workspace; only a real
+  // selection change refetches, because the list store publishes far more
+  // often than the selection moves.
+  let watched = currentSession()
+  ctx.effect(() => ctx.sessions.list.subscribe(() => {
+    const next = currentSession()
+    if (next === watched) return
+    watched = next
+    void refresh()
+  }), 'ui-devflow: session scope refresh')
   ctx.effect(() => ctx.remote.$on('devflow/stage-changed', () => { void refresh() }), 'ui-devflow: board refresh')
   ctx.effect(() => ctx.remote.$on('devflow/card-created', () => { void refresh() }), 'ui-devflow: creation refresh')
   // Plugin activation precedes the first connection, so the initial board
