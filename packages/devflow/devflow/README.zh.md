@@ -21,7 +21,7 @@
 
 ## 阶段与 journal
 
-`DevStage` 是闭合联合 `draft | designing | ready | developing | reviewing | testing | done`；`blocked` 是记住被打断阶段的旁路位置（`CardLocation = DevStage | 'blocked'`）。journal 条目联合为 `created | transition | artifact`，由 `decodeJournalEntry`（持久化边界校验器）解码、`foldJournal` 折叠，后者强制：revision 从 1 连续、`created` 必须且只能是首条、transition 必须从当前位置出发、blocked 恢复必须回到被记住的阶段。
+`DevStage` 是闭合联合 `draft | designing | ready | developing | reviewing | testing | done`；`blocked` 是记住被打断阶段的旁路位置（`CardLocation = DevStage | 'blocked'`）。journal 条目联合为 `created | transition | artifact | claim-expired`，由 `decodeJournalEntry`（持久化边界校验器）解码、`foldJournal` 折叠，后者强制：revision 从 1 连续、`created` 必须且只能是首条、transition 必须从当前位置出发、blocked 恢复必须回到被记住的阶段。
 
 ## 事件
 
@@ -42,5 +42,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **尚无人工审批门禁** — 命令门禁随 [`dsh-devflow-gates`](../devflow-gates/README.zh.md) 交付；经 `ctx.interaction` 的审批边随下一个 PRD 切片到来。
+- **尚无阶段驱动器** — 没有组件在 `devflow/stage-changed` 上派发 agent；driver 切片落地前卡片只经模型工具与人移动。
 - **尚无后台心跳的持有者** — 接管已存在（`claim` 带 `staleAfterMs`），但在阶段驱动落地前没有组件为长期持有的租约心跳。

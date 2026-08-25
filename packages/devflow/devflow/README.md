@@ -21,7 +21,7 @@ Current state always comes from journal replay; a card file's frontmatter is a r
 
 ## Stages and journal
 
-`DevStage` is the closed union `draft | designing | ready | developing | reviewing | testing | done`; `blocked` is a bypass location that remembers the stage it interrupted (`CardLocation = DevStage | 'blocked'`). The journal entry union is `created | transition | artifact`, decoded by `decodeJournalEntry` (the durable-boundary validator) and folded by `foldJournal`, which enforces: contiguous revisions from 1, `created` first and only first, transitions departing the current location, and blocked recovery returning exactly to the remembered stage.
+`DevStage` is the closed union `draft | designing | ready | developing | reviewing | testing | done`; `blocked` is a bypass location that remembers the stage it interrupted (`CardLocation = DevStage | 'blocked'`). The journal entry union is `created | transition | artifact | claim-expired`, decoded by `decodeJournalEntry` (the durable-boundary validator) and folded by `foldJournal`, which enforces: contiguous revisions from 1, `created` first and only first, transitions departing the current location, and blocked recovery returning exactly to the remembered stage.
 
 ## Events
 
@@ -42,5 +42,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **No human-approval gates yet** — command gates ship in [`dsh-devflow-gates`](../devflow-gates/README.md); approval edges over `ctx.interaction` arrive with the next PRD slice.
+- **No stage driver yet** — nothing dispatches agents on `devflow/stage-changed`; cards move only through the model tools and humans until the driver slice lands.
 - **No background heartbeat owner ships yet** — takeover exists (`claim` with `staleAfterMs`), but nothing heartbeats a long-held lease until the stage driver lands.
