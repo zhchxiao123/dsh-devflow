@@ -21,6 +21,7 @@ import type {
   ArtifactResult,
   CardFilter,
   ClaimHandle,
+  ClaimOptions,
   ClaimResult,
   DevActor,
   DevCard,
@@ -86,11 +87,14 @@ export class FilesystemDevflowStore extends DevflowStore {
 
   /**
    * Take the card's exclusive lease via `O_EXCL` creation of `claim.json`.
+   * A held lease whose heartbeat lapsed past `options.staleAfterMs` is taken
+   * over, journaled as a `claim-expired` entry.
    * @param id - the card to claim.
    * @param owner - the prospective holder.
+   * @param options - staleness takeover policy; omitted never takes over.
    * @returns the live handle, or the current holder when the lease is taken.
    */
-  async claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult> {
+  async claim(id: DevflowCardId, owner: DevActor, options?: ClaimOptions): Promise<ClaimResult> {
     const claimPath = join(this.root, 'tasks', id, 'claim.json')
     const now = new Date().toISOString()
     const record = JSON.stringify({ owner, at: now, heartbeatAt: now }, null, 2) + '\n'
@@ -98,8 +102,30 @@ export class FilesystemDevflowStore extends DevflowStore {
       await writeFile(claimPath, record, { flag: 'wx' })
     } catch (error) {
       if (!hasErrorCode(error, 'EEXIST')) throw error
-      const holder = await readClaimHolder(claimPath)
-      return { ok: false, holder, message: `devflow: card ${id} is already claimed by ${describeActor(holder)}` }
+      const held = await readClaim(claimPath)
+      const staleAfterMs = options?.staleAfterMs
+      const beat = Date.parse(held.heartbeatAt)
+      // An unparseable heartbeat counts as infinitely old: a lease that cannot
+      // prove liveness must not hold the card forever.
+      const heartbeatAge = Number.isNaN(beat) ? Number.POSITIVE_INFINITY : Date.now() - beat
+      if (staleAfterMs === undefined || !(heartbeatAge > staleAfterMs)) {
+        return { ok: false, holder: held.owner, message: `devflow: card ${id} is already claimed by ${describeActor(held.owner)}` }
+      }
+      // Stale takeover: journal first (the durable audit of the eviction),
+      // then replace the lease file atomically.
+      await this.serialized(id, async () => {
+        const journalPath = join(this.root, 'tasks', id, 'journal.jsonl')
+        const state = foldJournalFile(journalPath, await readRequired(journalPath, `card ${id}`))
+        const entry: DevflowJournalEntry = {
+          rev: state.revision + 1,
+          at: now,
+          type: 'claim-expired',
+          previousOwner: held.owner,
+          by: owner,
+        }
+        await appendFile(journalPath, JSON.stringify(entry) + '\n')
+      })
+      await atomicReplace(claimPath, record)
     }
     let released = false
     const handle: ClaimHandle = {
@@ -444,7 +470,7 @@ async function atomicReplace(path: string, content: string): Promise<void> {
   await rename(temp, path)
 }
 
-async function readClaimHolder(path: string): Promise<DevActor> {
+async function readClaim(path: string): Promise<{ owner: DevActor; heartbeatAt: string }> {
   const raw = await readFile(path, 'utf8')
   let value: unknown
   try {
@@ -452,11 +478,13 @@ async function readClaimHolder(path: string): Promise<DevActor> {
   } catch (error) {
     throw new Error(`${path}: invalid claim file: ${message(error)}`)
   }
-  const owner = (value as { owner?: unknown } | null)?.owner as Record<string, unknown> | undefined
+  const record = value as { owner?: unknown; heartbeatAt?: unknown } | null
+  const owner = record?.owner as Record<string, unknown> | undefined
   if (owner === undefined || (owner.kind !== 'human' && owner.kind !== 'agent' && owner.kind !== 'command')) {
     throw new Error(`${path}: claim file carries no valid "owner"`)
   }
-  return owner as DevActor
+  const heartbeatAt = typeof record?.heartbeatAt === 'string' ? record.heartbeatAt : ''
+  return { owner: owner as DevActor, heartbeatAt }
 }
 
 function describeActor(actor: DevActor): string {

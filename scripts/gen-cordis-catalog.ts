@@ -566,6 +566,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   BashEnvVariableInfo: 'service-local metadata type is owned by packages/shell/tool-bash/src/index.ts',
   CardFilter: 'devflow read filter is owned by packages/devflow/devflow/README.md',
   CardLocation: 'devflow card location vocabulary is owned by packages/devflow/devflow/README.md',
+  ClaimOptions: 'devflow lease staleness policy is owned by packages/devflow/devflow/README.md',
   ClaimResult: 'devflow lease outcome is owned by packages/devflow/devflow/README.md',
   DevActor: 'devflow journal actor vocabulary is owned by packages/devflow/devflow/README.md',
   DevCard: 'devflow card read value is owned by packages/devflow/devflow/README.md',

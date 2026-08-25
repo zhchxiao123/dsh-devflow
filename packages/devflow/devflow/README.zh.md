@@ -14,7 +14,7 @@
 | `read(id)` | 一张带 journal 推导状态的卡片；卡片缺失抛错。 |
 | `resolve(request)` | 显式默认值补全：把调用方的 `TransitionRequest` 变成完全确定的 `TransitionSpec`。 |
 | `transition(spec)` | 提交一次移动：revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加（唯一提交点）→ 投影重写 → `devflow/stage-changed`。领域拒绝以稳定 code（`revision-mismatch`、`illegal-edge`、`reason-required`、`vetoed`）解析为 `ok: false`；仅基础设施故障才 reject。 |
-| `claim(id, owner)` | 取得卡片的独占租约；租约已被持有时解析出当前持有者。 |
+| `claim(id, owner, options?)` | 取得卡片的独占租约；租约已被持有时解析出当前持有者——除非 `options.staleAfterMs` 判定其心跳已过期，此时接管租约并以 `claim-expired` 条目入 journal。 |
 | `attachArtifact(request)` | 按当前阶段在 journal 登记一个阶段产物；`blocked` 或 `done` 时拒绝，revision 检查与 `transition` 相同。 |
 
 当前状态永远来自 journal 回放；卡片文件的 frontmatter 是可重建的投影。实现必须在 journal 结构非法时读取即失败（指明文件与行号），在投影漂移时告警并覆盖，且只在 journal 提交之后发布状态与通知。合法边（`isLegalTransition`）：流水线顺序、`reviewing`/`testing` 打回 `developing`、任意非终态进入 `blocked`、且只能恢复到被打断的那个阶段。无 `reason` 的打回边（`isReworkEdge`）以 `reason-required` 拒绝，下一个持有者永远知道要修什么。
@@ -43,4 +43,4 @@ None; this package neither assembles nor sends a provider request.
 ## Known Limitations and Deferred Work
 
 - **尚无人工审批门禁** — 命令门禁随 [`dsh-devflow-gates`](../devflow-gates/README.zh.md) 交付；经 `ctx.interaction` 的审批边随下一个 PRD 切片到来。
-- **无租约过期契约** — `claim` 独占但缝未定义心跳超时接管；过期租约恢复随阶段驱动切片到来。
+- **尚无后台心跳的持有者** — 接管已存在（`claim` 带 `staleAfterMs`），但在阶段驱动落地前没有组件为长期持有的租约心跳。

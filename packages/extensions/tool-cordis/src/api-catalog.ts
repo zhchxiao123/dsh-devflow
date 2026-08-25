@@ -707,9 +707,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the outcome; domain rejections resolve with `ok: false`.',
       },
       {
-        signature: 'abstract claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult>',
+        signature: 'abstract claim(id: DevflowCardId, owner: DevActor, options?: ClaimOptions): Promise<ClaimResult>',
         description: 'Take the card\'s exclusive lease.',
-        parameters: [{ name: 'id', description: 'the card to claim.' }, { name: 'owner', description: 'the prospective holder, recorded in the lease.' }],
+        parameters: [{ name: 'id', description: 'the card to claim.' }, { name: 'owner', description: 'the prospective holder, recorded in the lease.' }, { name: 'options', description: 'staleness takeover policy; omitted never takes over.' }],
         returns: 'the live handle, or the current holder when the lease is taken.',
       },
       {
@@ -3099,6 +3099,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ClaimHandle',
     declaration: 'export interface ClaimHandle {\n    id: DevflowCardId;\n    owner: DevActor;\n    heartbeat(): Promise<void>;\n    release(): Promise<void>;\n}',
+  },
+  {
+    name: 'ClaimOptions',
+    declaration: 'export interface ClaimOptions {\n    staleAfterMs?: number;\n}',
   },
   {
     name: 'ClaimResult',

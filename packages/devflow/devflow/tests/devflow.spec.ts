@@ -4,7 +4,18 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import DevflowStore, { decodeJournalEntry, DevflowCardId, foldJournal } from '@deepseek-ai/dsh-devflow'
-import type { CardFilter, DevCard, DevflowJournalEntry } from '@deepseek-ai/dsh-devflow'
+import type {
+  ArtifactRequest,
+  ArtifactResult,
+  CardFilter,
+  ClaimResult,
+  DevActor,
+  DevCard,
+  DevflowJournalEntry,
+  TransitionRequest,
+  TransitionResult,
+  TransitionSpec,
+} from '@deepseek-ai/dsh-devflow'
 
 function entry(value: object): DevflowJournalEntry {
   return decodeJournalEntry(value)
@@ -23,13 +34,15 @@ describe('decodeJournalEntry', () => {
       .toMatchObject({ by: { kind: 'command', name: 'devflow' } })
     expect(entry({ rev: 5, at: 't5', type: 'transition', from: 'testing', to: 'done', gate: { approvedBy: { kind: 'human', name: 'byclaw' } } }))
       .toMatchObject({ gate: { approvedBy: { kind: 'human', name: 'byclaw' } } })
+    expect(entry({ rev: 6, at: 't6', type: 'claim-expired', previousOwner: { kind: 'agent', session: 's1' }, by: { kind: 'command', name: 'driver' } }))
+      .toMatchObject({ type: 'claim-expired', previousOwner: { kind: 'agent', session: 's1' } })
   })
 
   it.each([
     { label: 'non-object', value: 'x', message: 'must be a JSON object' },
     { label: 'bad rev', value: { ...CREATED, rev: 0 }, message: '"rev" must be a positive integer' },
     { label: 'bad at', value: { ...CREATED, at: '' }, message: '"at" must be a non-empty string' },
-    { label: 'unknown type', value: { rev: 1, at: 't', type: 'renamed' }, message: '"type" must be created, transition, or artifact' },
+    { label: 'unknown type', value: { rev: 1, at: 't', type: 'renamed' }, message: '"type" must be created, transition, artifact, or claim-expired' },
     { label: 'bad from', value: { rev: 2, at: 't', type: 'transition', from: 'queued', to: 'draft' }, message: '"from" must be a stage' },
     { label: 'bad to', value: { rev: 2, at: 't', type: 'transition', from: 'draft', to: 'queued' }, message: '"to" must be a stage' },
     { label: 'bad actor kind', value: { rev: 1, at: 't', type: 'created', by: { kind: 'robot' } }, message: '"kind" must be human, agent, or command' },
@@ -39,6 +52,7 @@ describe('decodeJournalEntry', () => {
     { label: 'bad artifact stage', value: { rev: 2, at: 't', type: 'artifact', path: 'a', stage: 'blocked' }, message: '"stage" must be one of' },
     { label: 'non-object gate', value: { rev: 2, at: 't', type: 'transition', from: 'draft', to: 'designing', gate: 'human' }, message: '"gate" must be a JSON object' },
     { label: 'gate without approvedBy', value: { rev: 2, at: 't', type: 'transition', from: 'draft', to: 'designing', gate: {} }, message: '"gate" requires "approvedBy"' },
+    { label: 'claim-expired without previousOwner', value: { rev: 2, at: 't', type: 'claim-expired', by: { kind: 'human' } }, message: '"previousOwner" is required' },
   ])('rejects $label loudly', ({ value, message }) => {
     expect(() => entry(value as object)).toThrow(message)
   })
@@ -55,6 +69,14 @@ describe('foldJournal', () => {
       entry({ rev: 6, at: 't', type: 'transition', from: 'designing', to: 'ready' }),
     ])
     expect(state).toEqual({ stage: 'ready', revision: 6, artifacts: ['artifacts/design.md'] })
+  })
+
+  it('advances the revision through a claim-expired entry without moving the card', () => {
+    const state = foldJournal([
+      entry(CREATED),
+      entry({ rev: 2, at: 't', type: 'claim-expired', previousOwner: { kind: 'agent' }, by: { kind: 'command', name: 'driver' } }),
+    ])
+    expect(state).toEqual({ stage: 'draft', revision: 2, artifacts: [] })
   })
 
   it('keeps blockedFrom while blocked', () => {
@@ -94,6 +116,22 @@ class StubStore extends DevflowStore {
 
   read(id: DevflowCardId): Promise<DevCard> {
     return Promise.reject(new Error(`no card ${id}`))
+  }
+
+  resolve(request: TransitionRequest): TransitionSpec {
+    return { ...request, at: 'stub' }
+  }
+
+  transition(spec: TransitionSpec): Promise<TransitionResult> {
+    return Promise.resolve({ ok: false, code: 'illegal-edge', message: `stub store cannot move ${spec.id}` })
+  }
+
+  claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult> {
+    return Promise.resolve({ ok: false, holder: owner, message: `stub store cannot claim ${id}` })
+  }
+
+  attachArtifact(request: ArtifactRequest): Promise<ArtifactResult> {
+    return Promise.resolve({ ok: false, code: 'illegal-edge', message: `stub store cannot attach to ${request.id}` })
   }
 }
 

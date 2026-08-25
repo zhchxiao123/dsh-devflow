@@ -36,5 +36,5 @@ None; this package neither assembles nor sends a provider request.
 ## Known Limitations and Deferred Work
 
 - **跨进程流转竞争不受 CAS 保护** — revision 检查与 journal 追加是两次无文件锁的文件系统操作，两个*进程*同时移动一张未认领的卡可能交错；进程内移动已串行，跨进程互斥机制是租约。
-- **无租约过期接管** — 崩溃持有者的 `claim.json` 需手工清除；心跳超时接管随阶段驱动切片到来。
+- **接管信任本地时钟** — 过期判断用租约心跳与 `Date.now()` 比较，共享同一工作区的机器间时钟严重偏差可能过早或过晚驱逐活跃持有者。
 - **无变更监听** — 读取按需进行；阶段驱动器的唤醒监听随 driver 切片到来。

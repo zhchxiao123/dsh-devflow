@@ -76,8 +76,20 @@ export function decodeJournalEntry(value: unknown): DevflowJournalEntry {
         ...entry.by !== undefined ? { by: decodeActor(entry.by) } : {},
       }
     }
+    case 'claim-expired': {
+      if (entry.previousOwner === undefined) {
+        throw new Error('claim-expired field "previousOwner" is required')
+      }
+      return {
+        rev,
+        at: entry.at,
+        type: 'claim-expired',
+        previousOwner: decodeActor(entry.previousOwner),
+        by: decodeActor(entry.by),
+      }
+    }
     default:
-      throw new Error(`journal entry field "type" must be created, transition, or artifact (got ${JSON.stringify(entry.type)})`)
+      throw new Error(`journal entry field "type" must be created, transition, artifact, or claim-expired (got ${JSON.stringify(entry.type)})`)
   }
 }
 
@@ -130,6 +142,9 @@ export function foldJournal(entries: readonly DevflowJournalEntry[]): JournalFol
       }
       case 'artifact':
         state.artifacts.push(entry.path)
+        state.revision = entry.rev
+        break
+      case 'claim-expired':
         state.revision = entry.rev
         break
     }

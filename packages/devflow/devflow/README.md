@@ -14,7 +14,7 @@ Service Definition for the **`ctx.devflow` capability seam**: file-backed task c
 | `read(id)` | One card with journal-derived state; a missing card throws. |
 | `resolve(request)` | Explicit defaulting: turns a caller `TransitionRequest` into the fully specified `TransitionSpec`. |
 | `transition(spec)` | Commits one move: revision CAS → edge check → `devflow/transition` waterfall → journal append (the only commit point) → projection rewrite → `devflow/stage-changed`. Domain rejections resolve `ok: false` with a stable code (`revision-mismatch`, `illegal-edge`, `reason-required`, `vetoed`); only infrastructure failures reject. |
-| `claim(id, owner)` | Takes the card's exclusive lease; a held lease resolves with the current holder. |
+| `claim(id, owner, options?)` | Takes the card's exclusive lease; a held lease resolves with the current holder, unless `options.staleAfterMs` marks its heartbeat lapsed — then the lease is taken over with a journaled `claim-expired` entry. |
 | `attachArtifact(request)` | Registers a stage deliverable in the journal against the current stage; rejected while `blocked` or `done`, with the same revision check as `transition`. |
 
 Current state always comes from journal replay; a card file's frontmatter is a rebuildable projection. Implementations must fail a read loudly on a structurally invalid journal (naming file and line), warn-and-override on projection drift, and publish state and notifications only after the journal committed. Legal edges (`isLegalTransition`): the pipeline order, rework from `reviewing`/`testing` back to `developing`, `blocked` entry from any non-terminal location, and recovery only to the exact interrupted stage. A rework edge (`isReworkEdge`) without a `reason` is rejected `reason-required`, so the next holder always learns what to fix.
@@ -43,4 +43,4 @@ None; this package neither assembles nor sends a provider request.
 ## Known Limitations and Deferred Work
 
 - **No human-approval gates yet** — command gates ship in [`dsh-devflow-gates`](../devflow-gates/README.md); approval edges over `ctx.interaction` arrive with the next PRD slice.
-- **No lease-staleness contract** — `claim` is exclusive but the seam defines no heartbeat-timeout takeover; expired-lease recovery arrives with the stage-driver slice.
+- **No background heartbeat owner ships yet** — takeover exists (`claim` with `staleAfterMs`), but nothing heartbeats a long-held lease until the stage driver lands.

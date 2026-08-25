@@ -36,5 +36,5 @@ None; this package neither assembles nor sends a provider request.
 ## Known Limitations and Deferred Work
 
 - **Cross-process transition races are not CAS-protected** — the revision check and journal append are two filesystem operations without a file lock, so two *processes* moving the same unclaimed card can interleave; in-process movers are serialized, and the claim lease is the cross-process exclusivity mechanism.
-- **No lease-staleness takeover** — a crashed holder's `claim.json` stays until removed by hand; heartbeat-timeout takeover arrives with the stage-driver slice.
+- **Takeover trusts the local clock** — staleness compares the lease heartbeat with `Date.now()`, so severe clock skew across machines sharing one workspace can evict a live holder early or late.
 - **No change watching** — reads are on-demand; the stage driver's wake-up watching arrives with the driver slice.

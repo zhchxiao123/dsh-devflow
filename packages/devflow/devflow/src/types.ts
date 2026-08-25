@@ -66,8 +66,17 @@ export interface JournalArtifact {
   by?: DevActor
 }
 
+/** Takeover of a stale lease: the previous holder's heartbeat lapsed. */
+export interface JournalClaimExpired {
+  rev: number
+  at: string
+  type: 'claim-expired'
+  previousOwner: DevActor
+  by: DevActor
+}
+
 /** The journal entry union; the discriminant is `type`. */
-export type DevflowJournalEntry = JournalCreated | JournalTransition | JournalArtifact
+export type DevflowJournalEntry = JournalCreated | JournalTransition | JournalArtifact | JournalClaimExpired
 
 /** Read-side value of one card, current state derived by journal replay. */
 export interface DevCard {
@@ -157,6 +166,16 @@ export interface ArtifactRequest {
 export type ArtifactResult =
   | { ok: true; card: DevCard }
   | { ok: false; code: 'revision-mismatch' | 'illegal-edge'; message: string }
+
+/** Options accepted by {@link import('./index.ts').DevflowStore.claim}. */
+export interface ClaimOptions {
+  /**
+   * Take over a held lease whose last heartbeat is older than this many
+   * milliseconds; the takeover is journaled as a `claim-expired` entry.
+   * Omitted means a held lease is never taken over.
+   */
+  staleAfterMs?: number
+}
 
 /** Claim outcome; a held lease resolves with the current holder instead of rejecting. */
 export type ClaimResult =

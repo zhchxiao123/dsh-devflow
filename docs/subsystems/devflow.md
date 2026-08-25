@@ -54,7 +54,14 @@ interface JournalArtifact {
   stage: DevStage
   by?: DevActor
 }
-type DevflowJournalEntry = JournalCreated | JournalTransition | JournalArtifact
+interface JournalClaimExpired {
+  rev: number
+  at: string
+  type: 'claim-expired'
+  previousOwner: DevActor
+  by: DevActor
+}
+type DevflowJournalEntry = JournalCreated | JournalTransition | JournalArtifact | JournalClaimExpired
 ```
 
 ## Read values
@@ -142,9 +149,10 @@ abstract transition(spec: TransitionSpec): Promise<TransitionResult>
  * Take the card's exclusive lease.
  * @param id - the card to claim.
  * @param owner - the prospective holder, recorded in the lease.
+ * @param options - staleness takeover policy; omitted never takes over.
  * @returns the live handle, or the current holder when the lease is taken.
  */
-abstract claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult>
+abstract claim(id: DevflowCardId, owner: DevActor, options?: ClaimOptions): Promise<ClaimResult>
 
 /**
  * Register a stage deliverable in the card's journal against its current

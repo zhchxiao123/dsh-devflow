@@ -356,6 +356,38 @@ describe('FilesystemDevflowStore claims', () => {
     await expect(store.claim(DevflowCardId('0099-none'), AGENT)).rejects.toThrow(/ENOENT/)
   })
 
+  it('takes over a stale lease with a journaled claim-expired entry', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-devflow-tr-'))
+    await writeCard('0016-p', [CREATED])
+    const store = await boot()
+    const id = DevflowCardId('0016-p')
+    const claimPath = join(root, 'tasks', '0016-p', 'claim.json')
+
+    const first = await store.claim(id, AGENT)
+    expect(first.ok).toBe(true)
+
+    // A fresh heartbeat is not taken over even with a staleness policy.
+    const fresh = await store.claim(id, HUMAN, { staleAfterMs: 60_000 })
+    expect(fresh.ok).toBe(false)
+
+    // Backdate the heartbeat past the policy: the takeover is journaled.
+    const held = JSON.parse(await readFile(claimPath, 'utf8')) as { owner: unknown; at: string }
+    await writeFile(claimPath, JSON.stringify({ ...held, heartbeatAt: '2000-01-01T00:00:00Z' }, null, 2) + '\n')
+    const taken = await store.claim(id, HUMAN, { staleAfterMs: 60_000 })
+    expect(taken.ok).toBe(true)
+    const journal = await readFile(join(root, 'tasks', '0016-p', 'journal.jsonl'), 'utf8')
+    expect(journal).toContain('"type":"claim-expired"')
+    expect(journal).toContain('"previousOwner":{"kind":"agent"')
+    expect((await store.read(id)).stageRevision).toBe(2) // the takeover advanced the revision
+
+    // An unparseable heartbeat counts as infinitely old.
+    await writeFile(claimPath, JSON.stringify({ owner: { kind: 'human' }, at: 't' }, null, 2) + '\n')
+    const reclaimed = await store.claim(id, AGENT, { staleAfterMs: 60_000 })
+    expect(reclaimed.ok).toBe(true)
+    // Without a staleness policy the same lease is simply held.
+    expect((await store.claim(id, HUMAN)).ok).toBe(false)
+  })
+
   it('fails loudly on a malformed claim file instead of guessing the holder', async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-devflow-tr-'))
     await writeCard('0012-l', [CREATED])
