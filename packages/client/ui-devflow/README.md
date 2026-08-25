@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Devflow board plugin, browser half: one session-header action rendering the workspace task board read-only. The pill shows the active-card count (or an idle label when everything is `done`), and its popover lists every card with a state dot, id, title, localized stage (plus the blocked origin), and revision. The board arrives through the Remote `devflow` namespace — one fetch at activation and one per forwarded `devflow/stage-changed` event — into a plugin-owned observable snapshot bound through the hooks compartment, so the pill and the open panel always show one fetch's cards. A workspace without devflow (or a failed fetch) renders no control at all.
+Devflow board plugin, browser half: one session-header action rendering the workspace task board read-only. The pill shows the active-card count (or an idle label when everything is `done`), and its popover lists every card with a state dot, id, title, localized stage (plus the blocked origin), and revision. The board arrives through the Remote `devflow` namespace — one fetch per established connection (`connection/reset`, which also fires on the first connect, since plugin activation precedes it) and one per forwarded `devflow/stage-changed` event — into a plugin-owned observable snapshot bound through the hooks compartment, so the pill and the open panel always show one fetch's cards. A workspace without devflow (or a failed fetch) renders no control at all.
 
 The plugin issues no mutations: card moves belong to the model-facing devflow tools and the intervention command plane, and human approvals ride the existing approval composer because the gates plugin routes them over `ctx.approval`.
 

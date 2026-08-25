@@ -1,7 +1,8 @@
 /**
  * Devflow board plugin, browser half: contributes one session-header action
  * that renders the workspace task board read-only. The board arrives through
- * the Remote `devflow` namespace — one fetch at activation and one per
+ * the Remote `devflow` namespace — one fetch per established connection
+ * (`connection/reset`, which also fires on the first connect) and one per
  * forwarded `devflow/stage-changed` event — and lands in a declared store, so
  * the pill and the open panel always show one fetch's cards. The plugin issues
  * no mutations: card moves belong to the model tools and the `/devflow`
@@ -51,6 +52,10 @@ export function apply(ctx: ClientContext): void {
     }
   }
   ctx.effect(() => ctx.remote.$on('devflow/stage-changed', () => { void refresh() }), 'ui-devflow: board refresh')
+  // Plugin activation precedes the first connection, so the initial board
+  // load rides connection/reset; the immediate fetch below only serves an
+  // HMR remount on an already-open connection.
+  ctx.effect(() => ctx.on('connection/reset', () => { void refresh() }), 'ui-devflow: connection refresh')
   void refresh()
   ctx.slots.inject(
     'conversation.session.header.actions',

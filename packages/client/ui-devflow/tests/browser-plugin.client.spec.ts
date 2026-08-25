@@ -81,13 +81,19 @@ describe('ui-devflow browser half', () => {
     expect(headerEntryIds(ctx)).not.toContain('devflow-board')
   })
 
-  it('fetches at activation and once per forwarded stage-changed event', async () => {
+  it('fetches at activation, per established connection, and per forwarded stage-changed event', async () => {
     const state = await bench(() => ({ ok: true, value: [] }))
     expect(state.listCalls).toBe(1)
     expect(state.listeners).toHaveLength(1)
     state.listeners[0]!()
     expect(state.listCalls).toBe(2)
+    // The first connection lands after activation, so its reset re-fetches the
+    // board that the activation fetch could not reach.
+    state.ctx.emit('connection/reset')
+    expect(state.listCalls).toBe(3)
     await state.fiber.dispose()
+    state.ctx.emit('connection/reset')
+    expect(state.listCalls).toBe(3)
   })
 
   it('contains a failed or rejected fetch instead of breaking activation', async () => {
