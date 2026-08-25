@@ -29,7 +29,7 @@ function stubProvider(name: string, started: StartedChild[]): SubagentProvider {
   let seq = 0
   return {
     name,
-    capabilities: {},
+    capabilities: { outputSchema: false, depthLimit: false, toolFilter: false, persona: false },
     inheritsParentContext: false,
     start(request) {
       const settled = Promise.withResolvers<SubagentResult>()
@@ -153,7 +153,7 @@ describe('devflow-driver', () => {
     await writeCard('0004-d', AT_READY)
     const { store, started } = await boot()
     await until(() => started.length === 1, 'the dispatch')
-    started[0]!.settle({ output: [], stopReason: 'error', errorDetail: 'child crashed' })
+    started[0]!.settle({ output: [], stopReason: 'error', diagnostic: 'child crashed' })
     await vi.waitFor(async () => {
       const card = await store.read(DevflowCardId('0004-d'))
       expect(card).toMatchObject({ stage: 'blocked', blockedFrom: 'ready' })
@@ -244,7 +244,7 @@ describe('devflow-driver', () => {
     await ctx.plugin(SubagentRuntime)
     ctx.subagents.registerProvider({
       name: 'explode',
-      capabilities: {},
+      capabilities: { outputSchema: false, depthLimit: false, toolFilter: false, persona: false },
       inheritsParentContext: false,
       start: () => Promise.reject(new Error('spawn backend down')),
     })

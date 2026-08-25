@@ -36,6 +36,7 @@ class ScriptedExecutor extends ShellExecutor {
       workdir: request.workdir ?? '/scripted',
       timeoutMs: request.timeoutMs ?? 1000,
       stdoutMaxBytes: request.stdoutMaxBytes ?? 64_000,
+      sandboxPolicy: request.sandboxPolicy,
     }
   }
 
