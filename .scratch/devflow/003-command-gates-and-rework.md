@@ -1,6 +1,7 @@
 ---
 title: 'devflow 命令门禁与打回：gates waterfall 监听器 + attach_artifact'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-25
 prd: .agents/prd/2026-08-25-devflow-file-based-dev-state.md
 ---
@@ -26,3 +27,10 @@ PRD：`.agents/prd/2026-08-25-devflow-file-based-dev-state.md`
 ## Blocked by
 
 - `.scratch/devflow/002-transition-write-path.md`
+
+## Resolution
+
+Shipped in commits dbd9eb4561 + the lint follow-up (branch worktree-devflow-prd). All acceptance criteria met, with one recorded adaptation:
+- "Card-level gate overrides" are configuration keyed by card id (`cards["<id>"]["from->to"]`), not card-frontmatter state: the issue also required gate sources to exclude card-writable files, and frontmatter is writable by the developing agent, so both requirements resolve to config-only sources.
+Also shipped here: the transition waterfall now dispatches a complete `TransitionAttempt` (spec plus departure location) — discovered while keying gates on edges — and rework-reason enforcement lives in the executor as the stable `reason-required` rejection.
+Verified: 79 package tests (scripted-shell gate matrix, veto-before-commit, output truncation, card overrides, HMR disposal, plus a REAL Loader composition running actual bash gate commands), per-file coverage thresholds, scoped typecheck/lint, and the touched doc-sync gates.
