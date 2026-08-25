@@ -123,6 +123,40 @@ describe('devflow-driver', () => {
     })
   })
 
+  it('claims and parks in the moved card\'s own root, not the configured default', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-devflow-driver-'))
+    const otherRoot = await mkdtemp(join(tmpdir(), 'dsh-devflow-driver-b-'))
+    try {
+      const dir = join(otherRoot, 'tasks', '0001-elsewhere')
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, 'card.md'), '---\ntitle: Elsewhere card\n---\n\nBody.\n')
+      await writeFile(join(dir, 'journal.jsonl'), [
+        '{"rev":1,"at":"t1","type":"created","by":{"kind":"human"}}',
+        '{"rev":2,"at":"t2","type":"transition","from":"draft","to":"designing"}',
+      ].join('\n') + '\n')
+      const { store, started } = await boot()
+
+      const moved = await store.transition(store.resolve({
+        id: DevflowCardId('0001-elsewhere'), to: 'ready', expectedRevision: 2, by: HUMAN, root: otherRoot,
+      }))
+      expect(moved).toMatchObject({ ok: true })
+      await until(() => started.length === 1, 'the cross-root dispatch')
+      // The lease lives in the card's root; the default root has no trace.
+      const claim = await readFile(join(otherRoot, 'tasks', '0001-elsewhere', 'claim.json'), 'utf8')
+      expect(claim).toContain('"name": "devflow-driver"')
+      await expect(readFile(join(root, 'tasks', '0001-elsewhere', 'claim.json'), 'utf8')).rejects.toThrow(/ENOENT/)
+
+      started[0]!.settle({ output: [], stopReason: 'refusal' })
+      // The failure parks the card blocked in ITS root.
+      await vi.waitFor(async () => {
+        const journal = await readFile(join(otherRoot, 'tasks', '0001-elsewhere', 'journal.jsonl'), 'utf8')
+        expect(journal).toContain('"to":"blocked"')
+      })
+    } finally {
+      await rm(otherRoot, { recursive: true, force: true })
+    }
+  }, 30_000)
+
   it('drives a card on stage-changed and respects the concurrency cap', async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-devflow-driver-'))
     await writeCard('0002-b', ['{"rev":1,"at":"t1","type":"created","by":{"kind":"human"}}'])

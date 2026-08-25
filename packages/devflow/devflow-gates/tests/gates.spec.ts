@@ -4,7 +4,7 @@
 // invalid configuration fails the load.
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { ShellExecutor } from '@deepseek-ai/dsh-shell'
@@ -23,6 +23,7 @@ const HUMAN: DevActor = { kind: 'human', name: 'byclaw' }
 /** Scripted executor: exit codes and output keyed by command string. */
 class ScriptedExecutor extends ShellExecutor {
   readonly ran: string[] = []
+  readonly specs: ShellExecSpec[] = []
   constructor(
     ctx: Context,
     private readonly script: Record<string, { exitCode: number | null; stdout?: string; stderr?: string }>,
@@ -42,6 +43,7 @@ class ScriptedExecutor extends ShellExecutor {
 
   run(spec: ShellExecSpec): Promise<ShellRunResult> {
     this.ran.push(spec.command)
+    this.specs.push(spec)
     const entry = this.script[spec.command]
     if (entry === undefined) throw new Error(`unscripted gate command: ${spec.command}`)
     return Promise.resolve({
@@ -120,6 +122,18 @@ describe('devflow-gates', () => {
     const result = await move(store, '0001-a', 'reviewing', 4)
     expect(result.ok).toBe(true)
     expect(shell.ran).toEqual(['test-a', 'lint-a'])
+  })
+
+  it('runs gate commands in the card\'s workspace directory (the root\'s parent)', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-devflow-gates-'))
+    await writeCard('0009-w', DEVELOPING)
+    const { store, shell } = await boot(
+      { 'test-w': { exitCode: 0 } },
+      { edges: { 'developing->reviewing': ['test-w'] } },
+    )
+    const result = await move(store, '0009-w', 'reviewing', 4)
+    expect(result.ok).toBe(true)
+    expect(shell.specs.map(spec => spec.workdir)).toEqual([dirname(resolve(root))])
   })
 
   it('vetoes on a failing command with the output summary in the reason, before the commit', async () => {

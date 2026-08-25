@@ -6,7 +6,7 @@
 
 ## 行为
 
-对边 `from->to` 的一次尝试，守卫命令为存在时的 `cards[<卡片 id>][edge]`，否则 `edges[edge]`，否则无（无门禁的边原样委派）。命令按序经 `ctx.shell.resolve`/`run` 以执行器默认值运行；第一个非零退出（或被杀）即否决且不再运行后续命令，携带 `gate command failed: <command> (exit N | killed): <stderr+stdout 摘要>`，按 `maxFailureOutputChars` 截断。全绿门禁委派给其余 waterfall 监听器。
+对边 `from->to` 的一次尝试，守卫命令为存在时的 `cards[<卡片 id>][edge]`，否则 `edges[edge]`，否则无（无门禁的边原样委派）。命令按序经 `ctx.shell.resolve`/`run` 在卡片的工作区目录（attempt 所携 devflow root 的父目录）运行，`pnpm run test` 这样的门禁因此检查的是这张卡所属的代码；第一个非零退出（或被杀）即否决且不再运行后续命令，携带 `gate command failed: <command> (exit N | killed): <stderr+stdout 摘要>`，按 `maxFailureOutputChars` 截断。全绿门禁委派给其余 waterfall 监听器。
 
 ## 人工审批
 

@@ -6,7 +6,7 @@ Command gate policies on the [`devflow/transition`](../devflow/README.md) waterf
 
 ## Behavior
 
-For an attempt on edge `from->to`, the guarding commands are `cards[<card id>][edge]` when present, else `edges[edge]`, else none (an ungated edge delegates untouched). Commands run in order through `ctx.shell.resolve`/`run` with the executor's defaults; the first non-zero exit (or kill) vetoes without running later commands, carrying `gate command failed: <command> (exit N | killed): <stderr+stdout summary>` truncated at `maxFailureOutputChars`. All-green gates delegate to the remaining waterfall listeners.
+For an attempt on edge `from->to`, the guarding commands are `cards[<card id>][edge]` when present, else `edges[edge]`, else none (an ungated edge delegates untouched). Commands run in order through `ctx.shell.resolve`/`run` in the card's workspace directory — the parent of the attempt's devflow root, so a gate like `pnpm run test` checks the code the card belongs to; the first non-zero exit (or kill) vetoes without running later commands, carrying `gate command failed: <command> (exit N | killed): <stderr+stdout summary>` truncated at `maxFailureOutputChars`. All-green gates delegate to the remaining waterfall listeners.
 
 ## Human approvals
 

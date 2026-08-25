@@ -90,6 +90,10 @@ export function apply(ctx: Context, config: Config): void {
   const lastRevision = new Map<string, number>()
   let running = 0
 
+  // Cards from different roots may share an id; every book-keeping key is
+  // therefore root + id (ids never contain spaces).
+  const key = (card: DevCard): string => `${card.root} ${card.id}`
+
   const parent = createDriverAgent(ctx)
   ctx.effect(function* () {
     yield ctx.agents.register(parent)
@@ -97,8 +101,8 @@ export function apply(ctx: Context, config: Config): void {
   }, 'devflow-driver parent agent')
 
   const enqueue = (card: DevCard): void => {
-    if (engaged.has(card.id) || stages[card.stage as string] === undefined) return
-    engaged.add(card.id)
+    if (engaged.has(key(card)) || stages[card.stage as string] === undefined) return
+    engaged.add(key(card))
     queue.push(card)
     pump()
   }
@@ -111,7 +115,7 @@ export function apply(ctx: Context, config: Config): void {
       running += 1
       void drive(card).finally(() => {
         running -= 1
-        engaged.delete(card.id)
+        engaged.delete(key(card))
         pump()
       })
     }
@@ -121,7 +125,7 @@ export function apply(ctx: Context, config: Config): void {
     const dispatch = stages[card.stage as string]
     /* v8 ignore next -- enqueue admits only configured stages. */
     if (dispatch === undefined) return
-    const claim = await ctx.devflow.claim(card.id, DRIVER_ACTOR, { staleAfterMs })
+    const claim = await ctx.devflow.claim(card.id, DRIVER_ACTOR, { staleAfterMs, root: card.root })
     if (!claim.ok) return // another worker holds a live lease; its child drives the card
     const beat = heartbeat(ctx, claim.handle, staleAfterMs)
     try {
@@ -154,8 +158,8 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   ctx.on('devflow/stage-changed', (card: DevCard, _from: CardLocation) => {
-    const previous = lastRevision.get(card.id)
-    lastRevision.set(card.id, card.stageRevision)
+    const previous = lastRevision.get(key(card))
+    lastRevision.set(key(card), card.stageRevision)
     if (previous !== undefined && card.stageRevision <= previous) {
       // A revision that moved backwards means the workspace changed under us
       // (e.g. a branch switch); rescan quietly instead of double-dispatching.
@@ -176,7 +180,7 @@ export function apply(ctx: Context, config: Config): void {
     /* v8 ignore next -- disposal racing an in-flight sweep is timing-dependent. */
     if (lifecycle.signal.aborted) return
     for (const card of cards) {
-      lastRevision.set(card.id, card.stageRevision)
+      lastRevision.set(key(card), card.stageRevision)
       enqueue(card)
     }
   }
@@ -192,9 +196,10 @@ async function park(ctx: Context, card: DevCard, reason: string): Promise<void> 
     parked = await ctx.devflow.transition(ctx.devflow.resolve({
       id: card.id,
       to: 'blocked',
-      expectedRevision: (await ctx.devflow.read(card.id)).stageRevision,
+      expectedRevision: (await ctx.devflow.read(card.id, card.root)).stageRevision,
       by: DRIVER_ACTOR,
       reason,
+      root: card.root,
     }))
   } catch (error) {
     parked = { ok: false, message: String(error) }

@@ -112,6 +112,8 @@ export type DevflowJournalEntry = JournalCreated | JournalTransition | JournalAr
 /** Read-side value of one card, current state derived by journal replay. */
 export interface DevCard {
   id: DevflowCardId
+  /** Resolved devflow root directory this card belongs to (absolute path). */
+  root: string
   /** Human title from the card file's frontmatter. */
   title: string
   /** Current location derived from the journal, never from the frontmatter projection. */
@@ -144,6 +146,8 @@ export interface CreateRequest {
   slug?: string
   /** Who creates the card; recorded in the journal's first entry. */
   by: DevActor
+  /** Devflow root receiving the card; omitted uses the implementation's default root. */
+  root?: string
 }
 
 /** Fully specified creation input produced by `resolveCreate`, never a raw request. */
@@ -152,6 +156,8 @@ export interface CreateSpec extends CreateRequest {
   slug: string
   /** Creation timestamp stamped at resolution. */
   at: string
+  /** The resolved devflow root (absolute path). */
+  root: string
 }
 
 /** Stable rejection codes of {@link CreateResult}; the discriminant is `code`. */
@@ -177,12 +183,16 @@ export interface TransitionRequest {
   by: DevActor
   /** Move rationale; recorded in the journal when present. */
   reason?: string
+  /** Devflow root holding the card; omitted uses the implementation's default root. */
+  root?: string
 }
 
 /** Fully specified transition input produced by `resolve`, never a raw request. */
 export interface TransitionSpec extends TransitionRequest {
   /** Commit timestamp stamped at resolution. */
   at: string
+  /** The resolved devflow root (absolute path). */
+  root: string
 }
 
 /**
@@ -223,6 +233,8 @@ export interface ArtifactRequest {
   /** Optimistic-concurrency token: the `stageRevision` the caller last observed. */
   expectedRevision: number
   by: DevActor
+  /** Devflow root holding the card; omitted uses the implementation's default root. */
+  root?: string
 }
 
 /** Artifact-registration outcome; domain rejections resolve like {@link TransitionResult}. */
@@ -238,6 +250,8 @@ export interface ClaimOptions {
    * Omitted means a held lease is never taken over.
    */
   staleAfterMs?: number
+  /** Devflow root holding the card; omitted uses the implementation's default root. */
+  root?: string
 }
 
 /** Claim outcome; a held lease resolves with the current holder instead of rejecting. */

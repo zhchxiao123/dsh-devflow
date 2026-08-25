@@ -11,7 +11,7 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import AgentRegistry, { Inbox } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session, SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import { DevflowCardId } from '@deepseek-ai/dsh-devflow'
 import type { DevActor } from '@deepseek-ai/dsh-devflow'
 import FilesystemDevflowStore from '@deepseek-ai/dsh-devflow-filesystem'
@@ -47,9 +47,12 @@ const DONE = [
   '{"rev":7,"at":"2026-07-01T00:06:00Z","type":"transition","from":"testing","to":"done"}',
 ]
 
-function stubAgent(ctx: Context, name: string): Agent {
+function stubAgent(ctx: Context, name: string, cwd?: string): Agent {
   const scope = ctx.plugin(() => {})
-  const session = Session.create(SessionId(name))
+  const id = SessionId(name)
+  const session = Session.create(id, undefined, cwd === undefined
+    ? undefined
+    : { version: SESSION_FORMAT_VERSION, id, createdAt: Date.now(), cwd })
   const agent: Agent = {
     id: session.id, options: {}, session,
     inbox: new Inbox(session, { inserted: () => {}, discarded: () => {}, claimed: () => {} }),
@@ -178,6 +181,43 @@ describe('/devflow', () => {
       id: DevflowCardId('0003-c'), to: 'designing', expectedRevision: staleRevision, by: AGENT,
     }))
     expect(staleCommit).toMatchObject({ ok: false, code: 'revision-mismatch' })
+  })
+
+  it('scopes the whole command plane to the invoking session\'s workspace root', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-devflow-cmd-'))
+    await writeCard('0006-default', [CREATED])
+    await boot()
+    const ctx = context!
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-devflow-cmd-ws-'))
+    try {
+      const wsRoot = join(workspace, '.devflow')
+      const dir = join(wsRoot, 'tasks', '0001-ws-card')
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, 'card.md'), '---\ntitle: Workspace card\n---\n\nWs body.\n')
+      await writeFile(join(dir, 'journal.jsonl'), CREATED + '\n')
+
+      const scoped = stubAgent(ctx, `command-devflow-ws-${Math.random()}`, workspace)
+      const run = async (rawInput: string): Promise<CommandResult> => {
+        const line = rawInput.length === 0 ? '/devflow' : `/devflow ${rawInput}`
+        const execution = await ctx.commands.execute(scoped, line, [], new AbortController().signal)
+        if (execution === undefined) throw new Error('the /devflow command did not resolve')
+        return execution.result
+      }
+
+      const board = await run('')
+      expect(board.text).toContain('0001-ws-card')
+      expect(board.text).not.toContain('0006-default')
+
+      const moved = await run('move 0001-ws-card designing')
+      expect(moved.kind).toBe('success')
+      await expect(readFile(join(wsRoot, 'tasks', '0001-ws-card', 'journal.jsonl'), 'utf8'))
+        .resolves.toContain('"to":"designing"')
+
+      const taken = await run('takeover 0001-ws-card')
+      expect(taken.kind).toBe('success')
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
   })
 
   it('archives done cards by their last journal month and leaves the board', async () => {

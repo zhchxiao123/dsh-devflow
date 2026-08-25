@@ -18,3 +18,4 @@ None; the package never assembles or sends provider requests.
 
 - **Rows are read-only by design** — the PRD's three-plane split keeps semantic moves in the chat plane and interventions in `/devflow`; the panel's only future affordance is answering pending approvals, which today surfaces through the approval composer instead.
 - **Whole-board refetch per stage-changed** — the board refetches completely on every forwarded event; incremental frames wait for a board large enough to need them.
+- **The board always shows the store's default root** — the Remote read face carries no workspace dimension yet, so every session sees the same board regardless of its workspace.

@@ -8,17 +8,19 @@
 
 `DevflowStore` 是注册在 `ctx.devflow` 上的抽象 Cordis `Service`（每个 context 只允许一个实现；重复注册抛错）。
 
+每个操作都携带显式的 **devflow root** 维度：读取带可选的尾参 `root`，请求携带可选的 `root` 字段并解析进各自的 spec，`ClaimOptions` 为租约携带一个。省略的 root 回退到实现配置的默认根，单根部署因此完全不用提它；返回的 `DevCard` 永远标明其所属的已解析 `root`，不同根下 id 相同的卡是不同的卡。调用方传哪个根由调用方决定——模型工具与 `/devflow` 从发起会话推导 `<会话 cwd>/.devflow`，缝本身从不做工作区到目录的映射。
+
 | 方法 | 行为 |
 |---|---|
-| `list(filter?)` | 按 id 排序的卡片；`filter.stage` 收窄到一个当前位置。 |
-| `read(id)` | 一张带 journal 推导状态的卡片；卡片缺失抛错。 |
-| `resolveCreate(request)` | 显式默认值补全：把调用方的 `CreateRequest`（标题、Markdown 正文、可选 slug、actor）变成完全确定的 `CreateSpec`——slug 省略时由标题推导，并盖上创建时间戳。 |
+| `list(filter?, root?)` | 一个根的卡片，按 id 排序；`filter.stage` 收窄到一个当前位置。 |
+| `read(id, root?)` | 一张带 journal 推导状态的卡片；卡片缺失抛错。 |
+| `resolveCreate(request)` | 显式默认值补全：把调用方的 `CreateRequest`（标题、Markdown 正文、可选 slug、actor、可选 root）变成完全确定的 `CreateSpec`——slug 省略时由标题推导，root 解析定型，并盖上创建时间戳。 |
 | `create(spec)` | 创建一张卡：顺序号分配（越过归档卡续排，id 永不复用）→ 独占目录创建 → journal 首条 `created`（唯一提交点）→ 投影写入 → `devflow/card-created`。领域拒绝以稳定 code（`empty-title`、`invalid-slug`、`exists`）解析为 `ok: false`；仅基础设施故障才 reject。 |
-| `resolve(request)` | 显式默认值补全：把调用方的 `TransitionRequest` 变成完全确定的 `TransitionSpec`。 |
+| `resolve(request)` | 显式默认值补全：把调用方的 `TransitionRequest` 变成完全确定的 `TransitionSpec`，带已解析的 root 与提交时间戳。 |
 | `transition(spec)` | 提交一次移动：revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加（唯一提交点）→ 投影重写 → `devflow/stage-changed`。领域拒绝以稳定 code（`revision-mismatch`、`illegal-edge`、`reason-required`、`vetoed`）解析为 `ok: false`；仅基础设施故障才 reject。 |
 | `claim(id, owner, options?)` | 取得卡片的独占租约；租约已被持有时解析出当前持有者——除非 `options.staleAfterMs` 判定其心跳已过期，此时接管租约并以 `claim-expired` 条目入 journal。 |
 | `attachArtifact(request)` | 按当前阶段在 journal 登记一个阶段产物；`blocked` 或 `done` 时拒绝，revision 检查与 `transition` 相同。 |
-| `archiveDone()` | 把每张 `done` 卡按其最后一条 journal 的月份移出活跃集合、归入档案；归档卡从 `list` 消失但保留完整 journal。按 id 顺序返回归档的 id。 |
+| `archiveDone(root?)` | 把一个根的每张 `done` 卡按其最后一条 journal 的月份移出活跃集合、归入该根的档案；归档卡从 `list` 消失但保留完整 journal。按 id 顺序返回归档的 id。 |
 
 当前状态永远来自 journal 回放；卡片文件的 frontmatter 是可重建的投影。实现必须在 journal 结构非法时读取即失败（指明文件与行号），在投影漂移时告警并覆盖，且只在 journal 提交之后发布状态与通知。合法边（`isLegalTransition`）：流水线顺序、`reviewing`/`testing` 打回 `developing`、任意非终态进入 `blocked`、且只能恢复到被打断的那个阶段。无 `reason` 的打回边（`isReworkEdge`）以 `reason-required` 拒绝，下一个持有者永远知道要修什么。
 

@@ -610,7 +610,10 @@ Source: [`packages/devflow/devflow-driver/src/index.ts:37`](../packages/devflow/
 ```ts config-catalog
 /** Filesystem provider configuration. */
 export interface Config {
-  /** Devflow root directory; a relative path resolves against the process cwd. */
+  /**
+   * Default devflow root directory, used by operations whose caller derives no
+   * root of its own; a relative path resolves against the process cwd.
+   */
   root?: string
 }
 ```
@@ -637,7 +640,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/devflow/devflow-gates/src/index.ts:25`](../packages/devflow/devflow-gates/src/index.ts)
+Source: [`packages/devflow/devflow-gates/src/index.ts:26`](../packages/devflow/devflow-gates/src/index.ts)
 
 <a id="deepseek-aidsh-e2b"></a>
 

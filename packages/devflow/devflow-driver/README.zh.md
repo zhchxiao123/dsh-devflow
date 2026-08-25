@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-[`ctx.devflow`](../devflow/README.zh.md) 缝的阶段驱动器：把已提交的 `devflow/stage-changed` 移动变成一次性 subagent 派发的纯 Consumer。每个配置的阶段指定一个已注册的 subagent provider 与可选 instructions；驱动器认领卡片租约（过期租约接管并以 `claim-expired` 条目入 journal），启动一个以卡片为目标的子代理，在子代理运行期间以过期窗口三分之一的间隔心跳续约，子代理失败或无法启动时把卡片停驻 `blocked`。子代理自己经 devflow 工具推进卡片——驱动器绝不向前移动卡片。
+[`ctx.devflow`](../devflow/README.zh.md) 缝的阶段驱动器：把已提交的 `devflow/stage-changed` 移动变成一次性 subagent 派发的纯 Consumer。每个配置的阶段指定一个已注册的 subagent provider 与可选 instructions；驱动器认领卡片租约（过期租约接管并以 `claim-expired` 条目入 journal），启动一个以卡片为目标的子代理，在子代理运行期间以过期窗口三分之一的间隔心跳续约，子代理失败或无法启动时把卡片停驻 `blocked`。认领、读取与停驻移动全部跟随被移动卡片自己的 `root`，多工作区 host 上一个工作区的卡绝不会串到另一个工作区的目录。子代理自己经 devflow 工具推进卡片——驱动器绝不向前移动卡片。
 
 ## 行为
 
@@ -50,3 +50,4 @@
 
 - **单一执行体类型** — 每个被驱动阶段都派发一次性 subagent；PRD 的同会话 `goal` 与 fresh-agent Ralph 执行体等驱动器能为每张卡拥有活跃宿主 agent 后再来。
 - **子代理工具集是部署的责任** — 驱动器不校验所选 provider 的子代理能否看到 devflow 工具；看不到的子代理只能汇报，卡片原地不动。
+- **激活扫描只覆盖默认根** — 其他工作区根的卡经各自的 `stage-changed` 事件派发；已停在其他根被驱动阶段的卡要等它的下一次移动。

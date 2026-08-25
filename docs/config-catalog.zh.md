@@ -612,7 +612,10 @@ export interface StageDispatch {
 ```ts config-catalog
 /** Filesystem provider configuration. */
 export interface Config {
-  /** Devflow root directory; a relative path resolves against the process cwd. */
+  /**
+   * Default devflow root directory, used by operations whose caller derives no
+   * root of its own; a relative path resolves against the process cwd.
+   */
   root?: string
 }
 ```

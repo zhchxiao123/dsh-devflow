@@ -11,6 +11,7 @@ import InvariantRegistry, { InvariantError } from '@deepseek-ai/dsh-invariants'
 function card(id: string, stage: CardLocation, stageRevision: number): DevCard {
   return {
     id: DevflowCardId(id),
+    root: '/devflow',
     title: 'card',
     stage,
     stageRevision,

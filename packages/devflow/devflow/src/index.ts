@@ -56,22 +56,24 @@ export abstract class DevflowStore extends TypertRemoteService {
   }
 
   /**
-   * List the cards in the active set.
+   * List the cards in the active set of one root.
    * @param filter - optional narrowing; omitted lists every card.
+   * @param root - devflow root to list; omitted uses the implementation's default root.
    * @returns cards ordered by id.
    */
-  abstract list(filter?: CardFilter): Promise<DevCard[]>
+  abstract list(filter?: CardFilter, root?: string): Promise<DevCard[]>
 
   /**
    * Read one card.
    * @param id - the card id (its directory name).
+   * @param root - devflow root holding the card; omitted uses the implementation's default root.
    * @returns the card with journal-derived current state.
    */
-  abstract read(id: DevflowCardId): Promise<DevCard>
+  abstract read(id: DevflowCardId, root?: string): Promise<DevCard>
 
   /**
    * Apply implementation-owned defaults to a creation request: the slug when
-   * omitted and the creation timestamp.
+   * omitted, the devflow root when omitted, and the creation timestamp.
    * @param request - the caller's request.
    * @returns the fully specified spec to hand to {@link create}.
    */
@@ -88,7 +90,8 @@ export abstract class DevflowStore extends TypertRemoteService {
   abstract create(spec: CreateSpec): Promise<CreateResult>
 
   /**
-   * Apply implementation-owned defaults to a transition request.
+   * Apply implementation-owned defaults to a transition request: the devflow
+   * root when omitted and the commit timestamp.
    * @param request - the caller's request.
    * @returns the fully specified spec to hand to {@link transition}.
    */
@@ -108,7 +111,8 @@ export abstract class DevflowStore extends TypertRemoteService {
    * Take the card's exclusive lease.
    * @param id - the card to claim.
    * @param owner - the prospective holder, recorded in the lease.
-   * @param options - staleness takeover policy; omitted never takes over.
+   * @param options - staleness takeover policy and root; omitted never takes
+   *   over and uses the implementation's default root.
    * @returns the live handle, or the current holder when the lease is taken.
    */
   abstract claim(id: DevflowCardId, owner: DevActor, options?: ClaimOptions): Promise<ClaimResult>
@@ -123,12 +127,13 @@ export abstract class DevflowStore extends TypertRemoteService {
   abstract attachArtifact(request: ArtifactRequest): Promise<ArtifactResult>
 
   /**
-   * Move every `done` card out of the active set into the archive, keyed by
-   * the month of its last journal entry. Archived cards leave {@link list}
-   * but keep their complete journal.
+   * Move every `done` card of one root out of the active set into that root's
+   * archive, keyed by the month of its last journal entry. Archived cards
+   * leave {@link list} but keep their complete journal.
+   * @param root - devflow root to archive; omitted uses the implementation's default root.
    * @returns the archived card ids, in id order.
    */
-  abstract archiveDone(): Promise<DevflowCardId[]>
+  abstract archiveDone(root?: string): Promise<DevflowCardId[]>
 
   /**
    * Remote face of {@link list}; the decorator cannot mark the abstract

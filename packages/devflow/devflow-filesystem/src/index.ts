@@ -39,7 +39,10 @@ import type {
 
 /** Filesystem provider configuration. */
 export interface Config {
-  /** Devflow root directory; a relative path resolves against the process cwd. */
+  /**
+   * Default devflow root directory, used by operations whose caller derives no
+   * root of its own; a relative path resolves against the process cwd.
+   */
   root?: string
 }
 
@@ -71,44 +74,61 @@ const CREATE_ATTEMPTS = 5
 export class FilesystemDevflowStore extends DevflowStore {
   static Config: z<Config> = Config
 
-  private readonly root: string
+  private readonly defaultRoot: string
   private readonly cardChains = new Map<string, Promise<unknown>>()
-  private createChain: Promise<unknown> = Promise.resolve()
+  private readonly createChains = new Map<string, Promise<unknown>>()
 
   constructor(ctx: Context, config: Config) {
     super(ctx)
-    this.root = resolve(config.root ?? '.devflow')
+    this.defaultRoot = resolve(config.root ?? '.devflow')
   }
 
   /**
-   * Stamp the commit timestamp onto a caller request.
+   * The explicit root-defaulting step every operation funnels through: an
+   * omitted root is the configured default, a given one resolves to an
+   * absolute path.
+   */
+  private resolveRoot(root: string | undefined): string {
+    return root === undefined ? this.defaultRoot : resolve(root)
+  }
+
+  /**
+   * Resolve the devflow root and stamp the commit timestamp onto a caller request.
    * @param request - the caller's request.
    * @returns the fully specified spec for {@link transition}.
    */
   resolve(request: TransitionRequest): TransitionSpec {
-    return { ...request, at: new Date().toISOString() }
+    return { ...request, root: this.resolveRoot(request.root), at: new Date().toISOString() }
   }
 
   /**
-   * Derive the slug when omitted and stamp the creation timestamp.
+   * Derive the slug when omitted, resolve the devflow root, and stamp the
+   * creation timestamp.
    * @param request - the caller's request.
    * @returns the fully specified spec for {@link create}.
    */
   resolveCreate(request: CreateRequest): CreateSpec {
-    return { ...request, slug: request.slug ?? deriveSlug(request.title), at: new Date().toISOString() }
+    return {
+      ...request,
+      slug: request.slug ?? deriveSlug(request.title),
+      root: this.resolveRoot(request.root),
+      at: new Date().toISOString(),
+    }
   }
 
   /**
-   * Create one card; creations serialize in-process so concurrent creators
-   * observe each other's sequence allocation.
+   * Create one card; creations serialize in-process per root so concurrent
+   * creators observe each other's sequence allocation while different roots
+   * stay independent.
    * @param spec - a resolved spec from {@link resolveCreate}.
    * @returns the outcome; domain rejections resolve with `ok: false`.
    */
   create(spec: CreateSpec): Promise<CreateResult> {
-    // `createChain` is always the caught projection of the previous creation,
-    // so it never rejects and one fulfillment callback suffices.
-    const chained = this.createChain.then(() => this.commitCreate(spec))
-    this.createChain = chained.catch(() => {})
+    // The stored chain is always the caught projection of the previous
+    // creation, so it never rejects and one fulfillment callback suffices.
+    const previous = this.createChains.get(spec.root) ?? Promise.resolve()
+    const chained = previous.then(() => this.commitCreate(spec))
+    this.createChains.set(spec.root, chained.catch(() => {}))
     return chained
   }
 
@@ -123,11 +143,11 @@ export class FilesystemDevflowStore extends DevflowStore {
         message: `devflow: slug ${JSON.stringify(spec.slug)} must be lowercase letters, digits, and dashes, starting alphanumeric`,
       }
     }
-    const tasksDir = join(this.root, 'tasks')
+    const tasksDir = join(spec.root, 'tasks')
     await mkdir(tasksDir, { recursive: true })
     let id: DevflowCardId | undefined
     for (let attempt = 0; attempt < CREATE_ATTEMPTS && id === undefined; attempt++) {
-      const sequence = await this.nextSequence()
+      const sequence = await this.nextSequence(spec.root)
       const candidate = DevflowCardId(`${String(sequence).padStart(4, '0')}-${spec.slug}`)
       try {
         // Exclusive: a plain (non-recursive) mkdir throws EEXIST instead of
@@ -153,6 +173,7 @@ export class FilesystemDevflowStore extends DevflowStore {
     await writeFile(join(tasksDir, id, 'journal.jsonl'), JSON.stringify(entry) + '\n')
     const card: DevCard = {
       id,
+      root: spec.root,
       title: spec.title,
       stage: 'draft',
       stageRevision: 1,
@@ -165,16 +186,16 @@ export class FilesystemDevflowStore extends DevflowStore {
     return { ok: true, card }
   }
 
-  /** Next unissued sequence number: one past the highest active or archived card's. */
-  private async nextSequence(): Promise<number> {
+  /** Next unissued sequence number of one root: one past the highest active or archived card's. */
+  private async nextSequence(root: string): Promise<number> {
     let highest = 0
     const consider = (name: string): void => {
       const match = /^([0-9]+)-/.exec(name)?.[1]
       if (match !== undefined) highest = Math.max(highest, Number.parseInt(match, 10))
     }
-    for (const name of await listDirectories(join(this.root, 'tasks'))) consider(name)
-    for (const month of await listDirectories(join(this.root, 'archive'))) {
-      for (const name of await listDirectories(join(this.root, 'archive', month))) consider(name)
+    for (const name of await listDirectories(join(root, 'tasks'))) consider(name)
+    for (const month of await listDirectories(join(root, 'archive'))) {
+      for (const name of await listDirectories(join(root, 'archive', month))) consider(name)
     }
     return highest + 1
   }
@@ -185,7 +206,7 @@ export class FilesystemDevflowStore extends DevflowStore {
    * @returns the outcome; domain rejections resolve with `ok: false`.
    */
   transition(spec: TransitionSpec): Promise<TransitionResult> {
-    return this.serialized(spec.id, () => this.commitTransition(spec))
+    return this.serialized(spec.root, spec.id, () => this.commitTransition(spec))
   }
 
   /**
@@ -198,7 +219,8 @@ export class FilesystemDevflowStore extends DevflowStore {
    * @returns the live handle, or the current holder when the lease is taken.
    */
   async claim(id: DevflowCardId, owner: DevActor, options?: ClaimOptions): Promise<ClaimResult> {
-    const claimPath = join(this.root, 'tasks', id, 'claim.json')
+    const root = this.resolveRoot(options?.root)
+    const claimPath = join(root, 'tasks', id, 'claim.json')
     const now = new Date().toISOString()
     const record = JSON.stringify({ owner, at: now, heartbeatAt: now }, null, 2) + '\n'
     try {
@@ -216,8 +238,8 @@ export class FilesystemDevflowStore extends DevflowStore {
       }
       // Stale takeover: journal first (the durable audit of the eviction),
       // then replace the lease file atomically.
-      await this.serialized(id, async () => {
-        const journalPath = join(this.root, 'tasks', id, 'journal.jsonl')
+      await this.serialized(root, id, async () => {
+        const journalPath = join(root, 'tasks', id, 'journal.jsonl')
         const state = foldJournalFile(journalPath, await readRequired(journalPath, `card ${id}`))
         const entry: DevflowJournalEntry = {
           rev: state.revision + 1,
@@ -254,7 +276,8 @@ export class FilesystemDevflowStore extends DevflowStore {
    * @returns the outcome; domain rejections resolve with `ok: false`.
    */
   attachArtifact(request: ArtifactRequest): Promise<ArtifactResult> {
-    return this.serialized(request.id, () => this.commitArtifact(request))
+    const root = this.resolveRoot(request.root)
+    return this.serialized(root, request.id, () => this.commitArtifact(root, request))
   }
 
   /**
@@ -264,11 +287,12 @@ export class FilesystemDevflowStore extends DevflowStore {
    * reports the card.
    * @returns the archived card ids, in id order.
    */
-  async archiveDone(): Promise<DevflowCardId[]> {
+  async archiveDone(root?: string): Promise<DevflowCardId[]> {
+    const resolved = this.resolveRoot(root)
     const archived: DevflowCardId[] = []
-    for (const card of await this.list({ stage: 'done' })) {
-      await this.serialized(card.id, async () => {
-        const journalPath = join(this.root, 'tasks', card.id, 'journal.jsonl')
+    for (const card of await this.list({ stage: 'done' }, resolved)) {
+      await this.serialized(resolved, card.id, async () => {
+        const journalPath = join(resolved, 'tasks', card.id, 'journal.jsonl')
         const text = await readRequired(journalPath, `card ${card.id}`)
         /* v8 ignore next -- `split` always yields at least one element, so `.at(-1)` cannot miss. */
         const lastLine = text.trim().split('\n').at(-1) ?? ''
@@ -276,17 +300,17 @@ export class FilesystemDevflowStore extends DevflowStore {
         const month = typeof last.at === 'string' && /^\d{4}-\d{2}/.test(last.at)
           ? last.at.slice(0, 7)
           : new Date().toISOString().slice(0, 7)
-        const destinationDir = join(this.root, 'archive', month)
+        const destinationDir = join(resolved, 'archive', month)
         await mkdir(destinationDir, { recursive: true })
-        await rename(join(this.root, 'tasks', card.id), join(destinationDir, card.id))
+        await rename(join(resolved, 'tasks', card.id), join(destinationDir, card.id))
       })
       archived.push(card.id)
     }
     return archived
   }
 
-  private async commitArtifact(request: ArtifactRequest): Promise<ArtifactResult> {
-    const current = await this.loadCard(request.id, { warnDrift: false })
+  private async commitArtifact(root: string, request: ArtifactRequest): Promise<ArtifactResult> {
+    const current = await this.loadCard(root, request.id, { warnDrift: false })
     if (request.expectedRevision !== current.stageRevision) {
       return {
         ok: false,
@@ -309,7 +333,7 @@ export class FilesystemDevflowStore extends DevflowStore {
       stage: current.stage,
       by: request.by,
     }
-    const journalPath = join(this.root, 'tasks', request.id, 'journal.jsonl')
+    const journalPath = join(root, 'tasks', request.id, 'journal.jsonl')
     await appendFile(journalPath, JSON.stringify(entry) + '\n')
     const card: DevCard = {
       ...current,
@@ -321,7 +345,7 @@ export class FilesystemDevflowStore extends DevflowStore {
   }
 
   private async commitTransition(spec: TransitionSpec): Promise<TransitionResult> {
-    const current = await this.loadCard(spec.id, { warnDrift: false })
+    const current = await this.loadCard(spec.root, spec.id, { warnDrift: false })
     if (spec.expectedRevision !== current.stageRevision) {
       return {
         ok: false,
@@ -364,7 +388,7 @@ export class FilesystemDevflowStore extends DevflowStore {
     // The journal append is the only commit point: a failed write fails the
     // whole transition with no published state, and nothing after it can fail
     // the committed move.
-    const journalPath = join(this.root, 'tasks', spec.id, 'journal.jsonl')
+    const journalPath = join(spec.root, 'tasks', spec.id, 'journal.jsonl')
     await appendFile(journalPath, JSON.stringify(entry) + '\n')
     const from = current.stage
     const card: DevCard = {
@@ -398,20 +422,25 @@ export class FilesystemDevflowStore extends DevflowStore {
     }
   }
 
-  private serialized<T>(id: DevflowCardId, operation: () => Promise<T>): Promise<T> {
-    const previous = this.cardChains.get(id) ?? Promise.resolve()
+  private serialized<T>(root: string, id: DevflowCardId, operation: () => Promise<T>): Promise<T> {
+    // Per-card serialization keys on root + id: equal ids under different
+    // roots are different cards and must not block each other.
+    const key = `${root} ${id}`
+    const previous = this.cardChains.get(key) ?? Promise.resolve()
     const chained = previous.then(operation, operation)
-    this.cardChains.set(id, chained.catch(() => {}))
+    this.cardChains.set(key, chained.catch(() => {}))
     return chained
   }
 
   /**
    * List the cards under `<root>/tasks`, ordered by id.
    * @param filter - optional narrowing; omitted lists every card.
+   * @param root - devflow root to list; omitted uses the configured default root.
    * @returns the cards whose current location passes the filter.
    */
-  async list(filter?: CardFilter): Promise<DevCard[]> {
-    const tasksDir = join(this.root, 'tasks')
+  async list(filter?: CardFilter, root?: string): Promise<DevCard[]> {
+    const resolved = this.resolveRoot(root)
+    const tasksDir = join(resolved, 'tasks')
     let entries
     try {
       entries = await readdir(tasksDir, { withFileTypes: true, encoding: 'utf8' })
@@ -422,7 +451,7 @@ export class FilesystemDevflowStore extends DevflowStore {
     const cards: DevCard[] = []
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (!entry.isDirectory() || !CARD_DIRECTORY.test(entry.name)) continue
-      const card = await this.loadCard(DevflowCardId(entry.name))
+      const card = await this.loadCard(resolved, DevflowCardId(entry.name))
       if (filter?.stage !== undefined && card.stage !== filter.stage) continue
       cards.push(card)
     }
@@ -432,15 +461,16 @@ export class FilesystemDevflowStore extends DevflowStore {
   /**
    * Read one card by id.
    * @param id - the card id (its directory name).
+   * @param root - devflow root holding the card; omitted uses the configured default root.
    * @returns the card with journal-derived state.
    * @throws {Error} when the card directory or a required file is missing.
    */
-  async read(id: DevflowCardId): Promise<DevCard> {
-    return await this.loadCard(id)
+  async read(id: DevflowCardId, root?: string): Promise<DevCard> {
+    return await this.loadCard(this.resolveRoot(root), id)
   }
 
-  private async loadCard(id: DevflowCardId, options: { warnDrift?: boolean } = {}): Promise<DevCard> {
-    const directory = join(this.root, 'tasks', id)
+  private async loadCard(root: string, id: DevflowCardId, options: { warnDrift?: boolean } = {}): Promise<DevCard> {
+    const directory = join(root, 'tasks', id)
     const journalPath = join(directory, 'journal.jsonl')
     const state = foldJournalFile(journalPath, await readRequired(journalPath, `card ${id}`))
     const cardPath = join(directory, 'card.md')
@@ -458,6 +488,7 @@ export class FilesystemDevflowStore extends DevflowStore {
     if (options.warnDrift !== false) this.warnProjectionDrift(id, cardPath, parsed.frontmatter, state)
     return {
       id,
+      root,
       title: parsed.title,
       stage: state.stage,
       stageRevision: state.revision,

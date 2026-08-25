@@ -10,6 +10,7 @@
  * @module @deepseek-ai/dsh-tool-devflow
  */
 
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -56,6 +57,18 @@ function requireAgent(exec: ToolRunContext): NonNullable<ToolRunContext['agent']
     throw new Error('devflow mutations require an owning agent session')
   }
   return exec.agent
+}
+
+/**
+ * The caller's devflow root: `<session cwd>/.devflow` for an agent whose
+ * session carries a working directory. A caller without one derives no root,
+ * so the store's configured default applies.
+ * @param exec - the tool execution context.
+ * @returns the derived root, or `undefined` when none derives.
+ */
+function callerRoot(exec: ToolRunContext): string | undefined {
+  const cwd = exec.agent?.session.header.cwd
+  return cwd === undefined ? undefined : join(cwd, '.devflow')
 }
 
 /**
@@ -115,9 +128,9 @@ export function apply(ctx: Context): void {
           : value.cards.map(card => `${card.id} [${card.stage}] ${card.title}`).join('\n'),
       }],
     },
-    async execute(args) {
+    async execute(args, exec) {
       const filter: CardFilter | undefined = args.stage === undefined ? undefined : { stage: args.stage }
-      const cards = await ctx.devflow.list(filter)
+      const cards = await ctx.devflow.list(filter, callerRoot(exec))
       return { cards: cards.map(summarize) }
     },
     presentCall: args => ({
@@ -155,11 +168,13 @@ export function apply(ctx: Context): void {
     },
     async execute(args, exec) {
       const agent = requireAgent(exec)
+      const root = callerRoot(exec)
       const result = await ctx.devflow.create(ctx.devflow.resolveCreate({
         title: args.title,
         body: args.body,
         ...args.slug !== undefined ? { slug: args.slug } : {},
         by: { kind: 'agent', session: agent.session.id },
+        ...root !== undefined ? { root } : {},
       }))
       if (!result.ok) throw new Error(result.message)
       agent.session.append('devflow/created', { id: result.card.id, title: result.card.title })
@@ -202,8 +217,8 @@ export function apply(ctx: Context): void {
         text: `${value.id} [${value.stage}] ${value.title} (rev ${value.stageRevision})\n\n${value.body}`,
       }],
     },
-    async execute(args) {
-      const card = await ctx.devflow.read(DevflowCardId(args.id))
+    async execute(args, exec) {
+      const card = await ctx.devflow.read(DevflowCardId(args.id), callerRoot(exec))
       return {
         id: card.id,
         title: card.title,
@@ -264,6 +279,7 @@ export function apply(ctx: Context): void {
     output: { schema: TRANSITION_OUTPUT, render: (_args, value) => renderMove(value) },
     async execute(args, exec) {
       const agent = requireAgent(exec)
+      const root = callerRoot(exec)
       const by: DevActor = { kind: 'agent', session: agent.session.id }
       const result = await ctx.devflow.transition(ctx.devflow.resolve({
         id: DevflowCardId(args.id),
@@ -271,6 +287,7 @@ export function apply(ctx: Context): void {
         expectedRevision: args.expectedRevision,
         by,
         ...args.reason !== undefined ? { reason: args.reason } : {},
+        ...root !== undefined ? { root } : {},
       }))
       if (!result.ok) throw new Error(result.message)
       return recordCommitted(agent, result, args.reason)
@@ -300,15 +317,17 @@ export function apply(ctx: Context): void {
     output: { schema: TRANSITION_OUTPUT, render: (_args, value) => renderMove(value) },
     async execute(args, exec) {
       const agent = requireAgent(exec)
+      const root = callerRoot(exec)
       const by: DevActor = { kind: 'agent', session: agent.session.id }
       const id = DevflowCardId(args.id)
-      const claim = await ctx.devflow.claim(id, by)
+      const claim = await ctx.devflow.claim(id, by, root === undefined ? undefined : { root })
       if (!claim.ok) throw new Error(claim.message)
       const result = await ctx.devflow.transition(ctx.devflow.resolve({
         id,
         to: 'developing',
         expectedRevision: args.expectedRevision,
         by,
+        ...root !== undefined ? { root } : {},
       }))
       if (!result.ok) {
         // The failed take must leave no side effects; the lease is released
@@ -364,11 +383,13 @@ export function apply(ctx: Context): void {
     },
     async execute(args, exec) {
       const agent = requireAgent(exec)
+      const root = callerRoot(exec)
       const result = await ctx.devflow.attachArtifact({
         id: DevflowCardId(args.id),
         path: args.path,
         expectedRevision: args.expectedRevision,
         by: { kind: 'agent', session: agent.session.id },
+        ...root !== undefined ? { root } : {},
       })
       if (!result.ok) throw new Error(result.message)
       return {

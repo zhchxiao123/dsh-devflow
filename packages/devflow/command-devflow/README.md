@@ -16,6 +16,8 @@ Human-facing `/devflow` intervention over the [`ctx.devflow`](../devflow/README.
 
 An unknown sub-command, a malformed argument list, or a target that is neither a stage nor `blocked` returns a direct usage error before touching the store.
 
+Every sub-command operates on the invoking session's workspace root: a session whose header carries a `cwd` reads and writes `<cwd>/.devflow`, and a session without one uses the store's configured default root — so `/devflow` and the model tools of the same session always see the same board.
+
 ## Composition
 
 The producer injects `commands` and `devflow`. A custom app mounts their owners plus this plugin:

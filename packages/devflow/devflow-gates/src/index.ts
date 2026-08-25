@@ -8,6 +8,7 @@
  * @module @deepseek-ai/dsh-devflow-gates
  */
 
+import { dirname } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { isCardLocation } from '@deepseek-ai/dsh-devflow'
@@ -71,7 +72,9 @@ export function apply(ctx: Context, config: Config): void {
     const edge = `${attempt.from}->${attempt.to}`
     const commands = cards[attempt.id]?.[edge] ?? edges[edge] ?? []
     for (const command of commands) {
-      const result = await ctx.shell.run(ctx.shell.resolve({ command }))
+      // Gate commands check the card's code, so they run in its workspace
+      // directory — the parent of the card's devflow root.
+      const result = await ctx.shell.run(ctx.shell.resolve({ command, workdir: dirname(attempt.root) }))
       if (result.exitCode !== 0) {
         return {
           allowed: false,
@@ -130,6 +133,7 @@ function parkBlocked(ctx: Context, attempt: TransitionAttempt, edge: string): vo
     expectedRevision: attempt.expectedRevision,
     by: { kind: 'command', name: 'devflow-gates' },
     reason: `awaiting human approval for ${edge}`,
+    root: attempt.root,
   })).then((parked) => {
     if (!parked.ok) {
       ctx.logger.warn(`devflow-gates: failed to park card ${attempt.id} blocked: ${parked.message}`)

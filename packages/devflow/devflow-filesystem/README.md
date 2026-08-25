@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Filesystem Service Provider for the [`ctx.devflow`](../devflow/README.md) seam. Cards live under `<root>/tasks/<id>/` — a directory named `<seq>-<slug>`, stable from creation — as a `card.md` (YAML frontmatter projection plus Markdown body) and an append-only `journal.jsonl`, the authoritative history.
+Filesystem Service Provider for the [`ctx.devflow`](../devflow/README.md) seam. Cards live under `<root>/tasks/<id>/` — a directory named `<seq>-<slug>`, stable from creation — as a `card.md` (YAML frontmatter projection plus Markdown body) and an append-only `journal.jsonl`, the authoritative history. One store instance serves any number of roots: every operation resolves its explicit root argument through one defaulting step (an omitted root is the configured default, a given one resolves absolute), per-card serialization keys on root + id, and each returned card names its root.
 
 ## Read behavior
 
@@ -25,7 +25,7 @@ Filesystem Service Provider for the [`ctx.devflow`](../devflow/README.md) seam. 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `root` | `.devflow` | Devflow root directory; a relative path resolves against the process cwd. |
+| `root` | `.devflow` | Default devflow root, used by operations whose caller derives no root of its own; a relative path resolves against the process cwd. |
 
 ## Model Experience
 

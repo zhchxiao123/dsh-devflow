@@ -122,11 +122,11 @@ class StubStore extends DevflowStore {
   }
 
   resolve(request: TransitionRequest): TransitionSpec {
-    return { ...request, at: 'stub' }
+    return { ...request, root: request.root ?? '/stub', at: 'stub' }
   }
 
   resolveCreate(request: CreateRequest): CreateSpec {
-    return { ...request, slug: request.slug ?? 'card', at: 'stub' }
+    return { ...request, slug: request.slug ?? 'card', root: request.root ?? '/stub', at: 'stub' }
   }
 
   create(spec: CreateSpec): Promise<CreateResult> {

@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Stage driver for the [`ctx.devflow`](../devflow/README.md) seam: a pure Consumer that turns committed `devflow/stage-changed` moves into one-shot subagent dispatches. Each configured stage names a registered subagent provider and optional instructions; the driver claims the card's lease (taking over stale ones with a journaled `claim-expired` entry), starts one child whose objective is the card, heartbeats the lease at a third of the staleness window while the child runs, and parks the card `blocked` when the child fails or cannot start. The child advances the card itself through the devflow tools — the driver never moves a card forward.
+Stage driver for the [`ctx.devflow`](../devflow/README.md) seam: a pure Consumer that turns committed `devflow/stage-changed` moves into one-shot subagent dispatches. Each configured stage names a registered subagent provider and optional instructions; the driver claims the card's lease (taking over stale ones with a journaled `claim-expired` entry), starts one child whose objective is the card, heartbeats the lease at a third of the staleness window while the child runs, and parks the card `blocked` when the child fails or cannot start. Claims, reads, and parking moves all follow the moved card's own `root`, so a multi-workspace host never crosses one workspace's card with another's directory. The child advances the card itself through the devflow tools — the driver never moves a card forward.
 
 ## Behavior
 
@@ -50,3 +50,4 @@ Independent: every dispatch is a fresh child session whose request shares no pre
 
 - **One executor kind** — every driven stage dispatches a one-shot subagent; the PRD's same-session `goal` and fresh-agent Ralph executors wait until the driver can own a live host agent per card.
 - **The child's toolset is the deployment's problem** — the driver does not verify that the chosen provider's children can see the devflow tools; a child without them can only report back and the card stays put.
+- **The activation sweep covers only the default root** — cards in other workspace roots dispatch through their `stage-changed` events; one already parked at a driven stage in another root waits for its next move.

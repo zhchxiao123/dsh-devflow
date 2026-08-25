@@ -7,8 +7,9 @@
  * @module @deepseek-ai/dsh-command-devflow
  */
 
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import type { CommandResult } from '@deepseek-ai/dsh-commands'
+import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import { DevflowCardId, isCardLocation } from '@deepseek-ai/dsh-devflow'
 import type { DevActor, DevCard } from '@deepseek-ai/dsh-devflow'
 
@@ -62,19 +63,30 @@ function cardLine(card: DevCard): string {
   return `${card.id} [${card.stage}${blocked}] rev ${card.stageRevision} — ${card.title}`
 }
 
+/**
+ * The invoking session's devflow root: `<session cwd>/.devflow` when the
+ * session carries a working directory; without one the store's configured
+ * default root applies.
+ */
+function invocationRoot(invocation: CommandInvocation): string | undefined {
+  const cwd = invocation.agent.session.header.cwd
+  return cwd === undefined ? undefined : join(cwd, '.devflow')
+}
+
 /** Execute one parsed intervention through the seam that owns enforcement. */
-async function executeDevflowCommand(ctx: Context, rawInput: string): Promise<CommandResult> {
-  const command = parseDevflowCommand(rawInput)
+async function executeDevflowCommand(ctx: Context, invocation: CommandInvocation): Promise<CommandResult> {
+  const command = parseDevflowCommand(invocation.rawInput)
+  const root = invocationRoot(invocation)
   switch (command.kind) {
     case 'invalid':
       return { kind: 'error', text: `${command.problem}. ${USAGE}` }
     case 'board': {
-      const cards = await ctx.devflow.list()
+      const cards = await ctx.devflow.list(undefined, root)
       if (cards.length === 0) return { kind: 'success', text: `No devflow cards.\n${USAGE}` }
       return { kind: 'success', text: cards.map(cardLine).join('\n') }
     }
     case 'show': {
-      const card = await ctx.devflow.read(DevflowCardId(command.id))
+      const card = await ctx.devflow.read(DevflowCardId(command.id), root)
       const artifacts = card.artifacts.length === 0 ? '' : `\nartifacts: ${card.artifacts.join(', ')}`
       return { kind: 'success', text: `${cardLine(card)}${artifacts}\n\n${card.body}` }
     }
@@ -82,13 +94,14 @@ async function executeDevflowCommand(ctx: Context, rawInput: string): Promise<Co
       if (!isCardLocation(command.to)) {
         return { kind: 'error', text: `"${command.to}" is not a stage or "blocked". ${USAGE}` }
       }
-      const card = await ctx.devflow.read(DevflowCardId(command.id))
+      const card = await ctx.devflow.read(DevflowCardId(command.id), root)
       const result = await ctx.devflow.transition(ctx.devflow.resolve({
         id: card.id,
         to: command.to,
         expectedRevision: card.stageRevision,
         by: COMMAND_ACTOR,
         ...command.reason !== undefined ? { reason: command.reason } : {},
+        ...root !== undefined ? { root } : {},
       }))
       if (!result.ok) return { kind: 'error', text: result.message }
       return { kind: 'success', text: `Card ${card.id} moved ${result.from} -> ${result.card.stage} (rev ${result.card.stageRevision}).` }
@@ -96,13 +109,16 @@ async function executeDevflowCommand(ctx: Context, rawInput: string): Promise<Co
     case 'takeover': {
       // Force: any heartbeat counts as stale, so the eviction is always
       // journaled and the stale holder's next revision-checked commit fails.
-      const taken = await ctx.devflow.claim(DevflowCardId(command.id), COMMAND_ACTOR, { staleAfterMs: 0 })
+      const taken = await ctx.devflow.claim(DevflowCardId(command.id), COMMAND_ACTOR, {
+        staleAfterMs: 0,
+        ...root !== undefined ? { root } : {},
+      })
       if (!taken.ok) return { kind: 'error', text: taken.message }
       await taken.handle.release()
       return { kind: 'success', text: `Lease on card ${command.id} taken over and released; the previous holder's next commit will be rejected by the revision check.` }
     }
     case 'archive': {
-      const archived = await ctx.devflow.archiveDone()
+      const archived = await ctx.devflow.archiveDone(root)
       return archived.length === 0
         ? { kind: 'success', text: 'No done cards to archive.' }
         : { kind: 'success', text: `Archived ${archived.length} card(s): ${archived.join(', ')}.` }
@@ -119,6 +135,6 @@ export function apply(ctx: Context): void {
     name: 'devflow',
     description: 'inspect or intervene on the devflow task board',
     input: { hint: '[show <id>|move <id> <stage> [reason]|takeover <id>|archive]' },
-    handler: async invocation => await executeDevflowCommand(ctx, invocation.rawInput),
+    handler: async invocation => await executeDevflowCommand(ctx, invocation),
   })
 }

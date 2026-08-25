@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-[`ctx.devflow`](../devflow/README.zh.md) 缝的文件系统 Service Provider。卡片存放在 `<root>/tasks/<id>/` 下——目录名为 `<seq>-<slug>`，创建后不变——包含 `card.md`（YAML frontmatter 投影 + Markdown 正文）与追加式的 `journal.jsonl`（权威历史）。
+[`ctx.devflow`](../devflow/README.zh.md) 缝的文件系统 Service Provider。卡片存放在 `<root>/tasks/<id>/` 下——目录名为 `<seq>-<slug>`，创建后不变——包含 `card.md`（YAML frontmatter 投影 + Markdown 正文）与追加式的 `journal.jsonl`（权威历史）。一个 store 实例服务任意多个根：每个操作都经一个统一的默认值补全步骤解析其显式 root 参数（省略即配置的默认根，给定则解析为绝对路径），每卡串行化以 root + id 为 key，返回的每张卡都标明所属根。
 
 ## 读取行为
 
@@ -25,7 +25,7 @@
 
 | 键 | 默认值 | 含义 |
 |---|---|---|
-| `root` | `.devflow` | devflow 根目录；相对路径按进程 cwd 解析。 |
+| `root` | `.devflow` | 默认 devflow 根，供调用方推导不出自己的根的操作使用；相对路径按进程 cwd 解析。 |
 
 ## Model Experience
 

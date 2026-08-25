@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-The model-facing devflow tools: **`devflow_list`** surveys the workspace task board, **`devflow_show`** reads one card, **`devflow_create`** turns a chat-agreed requirement into a new draft card, **`devflow_take`** claims a ready card into development, and **`devflow_transition`** commits one stage move. All are thin Consumers over [`ctx.devflow`](../devflow/README.md); journal replay, edge legality, and rejection semantics live behind the seam, so a structurally invalid journal surfaces as a tool error naming the file and line.
+The model-facing devflow tools: **`devflow_list`** surveys the workspace task board, **`devflow_show`** reads one card, **`devflow_create`** turns a chat-agreed requirement into a new draft card, **`devflow_take`** claims a ready card into development, and **`devflow_transition`** commits one stage move. All are thin Consumers over [`ctx.devflow`](../devflow/README.md); journal replay, edge legality, and rejection semantics live behind the seam, so a structurally invalid journal surfaces as a tool error naming the file and line. Every tool operates on the calling session's workspace: an agent whose session header carries a `cwd` reads and writes `<cwd>/.devflow`, and a caller without one uses the store's configured default root — sessions in different workspaces see different boards from the same host.
 
 ## Contract
 

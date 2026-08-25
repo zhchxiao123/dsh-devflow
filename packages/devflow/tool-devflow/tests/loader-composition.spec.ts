@@ -13,7 +13,7 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import { CallId } from '@deepseek-ai/dsh-llm'
 import AgentRegistry, { Inbox } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { Session, SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import FilesystemDevflowStore from '@deepseek-ai/dsh-devflow-filesystem'
@@ -78,10 +78,12 @@ function resultText(result: { content: { type: string; text?: string }[] }): str
   return result.content.filter(block => block.type === 'text').map(block => block.text).join('')
 }
 
-function agent(ctx: Context, name: string): Agent {
+function agent(ctx: Context, name: string, cwd?: string): Agent {
   const scope = ctx.plugin(() => {})
   const id = SessionId(name)
-  const session = Session.create(id)
+  const session = Session.create(id, undefined, cwd === undefined
+    ? undefined
+    : { version: SESSION_FORMAT_VERSION, id, createdAt: Date.now(), cwd })
   const value: Agent = {
     id, options: {}, session, inbox: new Inbox(session, { inserted: () => {}, discarded: () => {}, claimed: () => {} }),
     status: 'idle', ctx: scope.ctx,
@@ -403,6 +405,65 @@ describe('tool-devflow real Loader composition through cordis.yml', () => {
       })
     } finally {
       await rm(devflowRoot, { recursive: true, force: true })
+    }
+  }, 30_000)
+
+  it('scopes every tool to the calling session\'s workspace devflow root', async () => {
+    const workspaceA = await mkdtemp(join(tmpdir(), 'dsh-devflow-ws-a-'))
+    const workspaceB = await mkdtemp(join(tmpdir(), 'dsh-devflow-ws-b-'))
+    const configuredRoot = await mkdtemp(join(tmpdir(), 'dsh-devflow-data-'))
+    try {
+      await writeCard(
+        configuredRoot,
+        '0001-default-card',
+        '---\ntitle: Default root card\n---\nbody\n',
+        '{"rev":1,"at":"t1","type":"created","by":{"kind":"human"}}\n',
+      )
+      const ctx = await boot(`    root: ${JSON.stringify(configuredRoot)}`)
+      const inA = agent(ctx, 'devflow-ws-a', workspaceA)
+      const inB = agent(ctx, 'devflow-ws-b', workspaceB)
+      const rootless = agent(ctx, 'devflow-rootless')
+
+      // Creation lands in the caller's workspace, not the configured root.
+      const created = await execute(ctx, 'devflow_create', { title: 'A-side card', body: 'A.' }, inA)
+      expect(created.isError).toBe(false)
+      await expect(readFile(join(workspaceA, '.devflow', 'tasks', '0001-a-side-card', 'journal.jsonl'), 'utf8'))
+        .resolves.toContain('"type":"created"')
+
+      // Each session sees exactly its workspace's board.
+      const listA = await execute(ctx, 'devflow_list', {}, inA)
+      expect(listA.text).toContain('0001-a-side-card')
+      expect(listA.text).not.toContain('0001-default-card')
+      const listB = await execute(ctx, 'devflow_list', {}, inB)
+      expect(listB.text).toBe('No devflow cards.')
+
+      // A caller without a session cwd falls back to the configured root.
+      const listDefault = await execute(ctx, 'devflow_list', {}, rootless)
+      expect(listDefault.text).toContain('0001-default-card')
+
+      // Reads, moves, takes, and artifacts follow the same derivation.
+      const shown = await execute(ctx, 'devflow_show', { id: '0001-a-side-card' }, inA)
+      expect(shown.isError).toBe(false)
+      const missing = await execute(ctx, 'devflow_show', { id: '0001-a-side-card' }, inB)
+      expect(missing.isError).toBe(true)
+      const moved = await execute(ctx, 'devflow_transition', { id: '0001-a-side-card', to: 'designing', expectedRevision: 1 }, inA)
+      expect(moved.isError).toBe(false)
+      const attach = await execute(ctx, 'devflow_attach_artifact', { id: '0001-a-side-card', path: 'artifacts/a.md', expectedRevision: 2 }, inA)
+      expect(attach.isError).toBe(false)
+      const journal = await readFile(join(workspaceA, '.devflow', 'tasks', '0001-a-side-card', 'journal.jsonl'), 'utf8')
+      expect(journal.trim().split('\n')).toHaveLength(3)
+
+      const readied = await execute(ctx, 'devflow_transition', { id: '0001-a-side-card', to: 'ready', expectedRevision: 3 }, inA)
+      expect(readied.isError).toBe(false)
+      const taken = await execute(ctx, 'devflow_take', { id: '0001-a-side-card', expectedRevision: 4 }, inA)
+      expect(taken.isError).toBe(false)
+      // The take's lease lives in the caller's workspace root.
+      await expect(readFile(join(workspaceA, '.devflow', 'tasks', '0001-a-side-card', 'claim.json'), 'utf8'))
+        .resolves.toContain('"kind": "agent"')
+    } finally {
+      await rm(workspaceA, { recursive: true, force: true })
+      await rm(workspaceB, { recursive: true, force: true })
+      await rm(configuredRoot, { recursive: true, force: true })
     }
   }, 30_000)
 

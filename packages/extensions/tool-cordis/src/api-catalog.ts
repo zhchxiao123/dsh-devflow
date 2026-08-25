@@ -683,20 +683,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Abstract task-card store registered as `ctx.devflow` (one implementation per context; loading a second throws, cordis\' standard duplicate-service behavior). Subclass, implement the abstract methods, and load the subclass as a plugin.\n\nImplementations must honor these read-side semantics:\n\n- Current state comes from journal replay (foldJournal); the card file\'s frontmatter is a projection. On disagreement the journal wins and the drift is warned, never silently adopted.\n- A structurally invalid journal fails the read loudly, naming the file and line; a card is never silently skipped.',
     methods: [
       {
-        signature: 'abstract list(filter?: CardFilter): Promise<DevCard[]>',
-        description: 'List the cards in the active set.',
-        parameters: [{ name: 'filter', description: 'optional narrowing; omitted lists every card.' }],
+        signature: 'abstract list(filter?: CardFilter, root?: string): Promise<DevCard[]>',
+        description: 'List the cards in the active set of one root.',
+        parameters: [{ name: 'filter', description: 'optional narrowing; omitted lists every card.' }, { name: 'root', description: 'devflow root to list; omitted uses the implementation\'s default root.' }],
         returns: 'cards ordered by id.',
       },
       {
-        signature: 'abstract read(id: DevflowCardId): Promise<DevCard>',
+        signature: 'abstract read(id: DevflowCardId, root?: string): Promise<DevCard>',
         description: 'Read one card.',
-        parameters: [{ name: 'id', description: 'the card id (its directory name).' }],
+        parameters: [{ name: 'id', description: 'the card id (its directory name).' }, { name: 'root', description: 'devflow root holding the card; omitted uses the implementation\'s default root.' }],
         returns: 'the card with journal-derived current state.',
       },
       {
         signature: 'abstract resolveCreate(request: CreateRequest): CreateSpec',
-        description: 'Apply implementation-owned defaults to a creation request: the slug when omitted and the creation timestamp.',
+        description: 'Apply implementation-owned defaults to a creation request: the slug when omitted, the devflow root when omitted, and the creation timestamp.',
         parameters: [{ name: 'request', description: 'the caller\'s request.' }],
         returns: 'the fully specified spec to hand to {@link create}.',
       },
@@ -708,7 +708,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'abstract resolve(request: TransitionRequest): TransitionSpec',
-        description: 'Apply implementation-owned defaults to a transition request.',
+        description: 'Apply implementation-owned defaults to a transition request: the devflow root when omitted and the commit timestamp.',
         parameters: [{ name: 'request', description: 'the caller\'s request.' }],
         returns: 'the fully specified spec to hand to {@link transition}.',
       },
@@ -721,7 +721,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'abstract claim(id: DevflowCardId, owner: DevActor, options?: ClaimOptions): Promise<ClaimResult>',
         description: 'Take the card\'s exclusive lease.',
-        parameters: [{ name: 'id', description: 'the card to claim.' }, { name: 'owner', description: 'the prospective holder, recorded in the lease.' }, { name: 'options', description: 'staleness takeover policy; omitted never takes over.' }],
+        parameters: [{ name: 'id', description: 'the card to claim.' }, { name: 'owner', description: 'the prospective holder, recorded in the lease.' }, { name: 'options', description: 'staleness takeover policy and root; omitted never takes over and uses the implementation\'s default root.' }],
         returns: 'the live handle, or the current holder when the lease is taken.',
       },
       {
@@ -731,9 +731,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the outcome; domain rejections resolve with `ok: false`.',
       },
       {
-        signature: 'abstract archiveDone(): Promise<DevflowCardId[]>',
-        description: 'Move every `done` card out of the active set into the archive, keyed by the month of its last journal entry. Archived cards leave list but keep their complete journal.',
-        parameters: [],
+        signature: 'abstract archiveDone(root?: string): Promise<DevflowCardId[]>',
+        description: 'Move every `done` card of one root out of the active set into that root\'s archive, keyed by the month of its last journal entry. Archived cards leave list but keep their complete journal.',
+        parameters: [{ name: 'root', description: 'devflow root to archive; omitted uses the implementation\'s default root.' }],
         returns: 'the archived card ids, in id order.',
       },
       {
@@ -3000,7 +3000,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ArtifactRequest',
-    declaration: 'export interface ArtifactRequest {\n    id: DevflowCardId;\n    path: string;\n    expectedRevision: number;\n    by: DevActor;\n}',
+    declaration: 'export interface ArtifactRequest {\n    id: DevflowCardId;\n    path: string;\n    expectedRevision: number;\n    by: DevActor;\n    root?: string;\n}',
   },
   {
     name: 'ArtifactResult',
@@ -3140,7 +3140,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ClaimOptions',
-    declaration: 'export interface ClaimOptions {\n    staleAfterMs?: number;\n}',
+    declaration: 'export interface ClaimOptions {\n    staleAfterMs?: number;\n    root?: string;\n}',
   },
   {
     name: 'ClaimResult',
@@ -3324,7 +3324,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CreateRequest',
-    declaration: 'export interface CreateRequest {\n    title: string;\n    body: string;\n    slug?: string;\n    by: DevActor;\n}',
+    declaration: 'export interface CreateRequest {\n    title: string;\n    body: string;\n    slug?: string;\n    by: DevActor;\n    root?: string;\n}',
   },
   {
     name: 'CreateResult',
@@ -3336,7 +3336,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CreateSpec',
-    declaration: 'export interface CreateSpec extends CreateRequest {\n    slug: string;\n    at: string;\n}',
+    declaration: 'export interface CreateSpec extends CreateRequest {\n    slug: string;\n    at: string;\n    root: string;\n}',
   },
   {
     name: 'CreateTeamTaskRequest',
@@ -3372,7 +3372,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DevCard',
-    declaration: 'export interface DevCard {\n    id: DevflowCardId;\n    title: string;\n    stage: CardLocation;\n    stageRevision: number;\n    blockedFrom?: DevStage;\n    body: string;\n    path: string;\n    artifacts: string[];\n}',
+    declaration: 'export interface DevCard {\n    id: DevflowCardId;\n    root: string;\n    title: string;\n    stage: CardLocation;\n    stageRevision: number;\n    blockedFrom?: DevStage;\n    body: string;\n    path: string;\n    artifacts: string[];\n}',
   },
   {
     name: 'DevflowCardId',
@@ -5024,7 +5024,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TransitionRequest',
-    declaration: 'export interface TransitionRequest {\n    id: DevflowCardId;\n    to: CardLocation;\n    expectedRevision: number;\n    by: DevActor;\n    reason?: string;\n}',
+    declaration: 'export interface TransitionRequest {\n    id: DevflowCardId;\n    to: CardLocation;\n    expectedRevision: number;\n    by: DevActor;\n    reason?: string;\n    root?: string;\n}',
   },
   {
     name: 'TransitionResult',
@@ -5032,7 +5032,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TransitionSpec',
-    declaration: 'export interface TransitionSpec extends TransitionRequest {\n    at: string;\n}',
+    declaration: 'export interface TransitionSpec extends TransitionRequest {\n    at: string;\n    root: string;\n}',
   },
   {
     name: 'TurnEndCancelCause',

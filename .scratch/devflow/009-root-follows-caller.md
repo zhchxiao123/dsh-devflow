@@ -1,6 +1,7 @@
 ---
 title: 'devflow root 按调用方解析:provider 多根化 + 工具/命令按会话 cwd 推导'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-26
 prd: .agents/prd/2026-08-26-devflow-workspace-binding-and-chat-creation.md
 ---
@@ -26,3 +27,9 @@ PRD:`.agents/prd/2026-08-26-devflow-workspace-binding-and-chat-creation.md`
 ## Blocked by
 
 None - can start immediately(与 008 并行)
+
+## Resolution
+
+Shipped on branch worktree-devflow-prd. The root became an explicit seam dimension resolved per call: reads take a trailing optional `root`, requests carry an optional `root` field resolved into their specs by the explicit defaulting steps (`resolve`, `resolveCreate`, and the provider's `resolveRoot` funnel for the spec-less operations), and `ClaimOptions` carries one for the lease. `DevCard` gained readonly `root` (resolved absolute path); per-card serialization and driver book-keeping key on root+id; creation chains serialize per root. The model tools and `/devflow` derive `<session cwd>/.devflow` from the invoking session header (no cwd → configured default root, so the old single-root usage and the Remote read faces are unchanged); gates run their commands in `dirname(attempt.root)` and park in the attempt's root; the driver claims, heartbeats, reads, and parks in the moved card's own root. Config `root` is now documented as the fallback default. Root never rides `CardFilter`, so the Remote wire still cannot carry paths.
+
+Verified: multi-root store spec (scoped list/read, same-id independence with per-root events and journals, root-scoped create/claim/attach/archive) + two-workspace tool composition (create/list/show/transition/take/attach isolation, rootless fallback) + workspace-scoped `/devflow` composition + gate-workdir assertion + cross-root driver dispatch (lease and parking in the card's root); per-file coverage 100% on the devflow packages; typecheck, lint, doc-sync (catalogs and subsystem fences regenerated bilingually), build, and the board web e2e all green. The driver's activation sweep still covers only the default root (documented limitation; other roots dispatch via stage-changed) — the workspace-registry-driven board resolution is slice 010.

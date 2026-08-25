@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-模型侧的 devflow 工具：**`devflow_list`** 概览工作区任务看板，**`devflow_show`** 读取单张卡片，**`devflow_create`** 把聊天中商定的需求落成一张新 draft 卡，**`devflow_take`** 认领 ready 卡进入开发，**`devflow_transition`** 提交一次阶段移动。全部是 [`ctx.devflow`](../devflow/README.zh.md) 之上的薄 Consumer；journal 回放、边合法性与拒绝语义都在缝后面，因此结构非法的 journal 会以指明文件与行号的工具错误浮出。
+模型侧的 devflow 工具：**`devflow_list`** 概览工作区任务看板，**`devflow_show`** 读取单张卡片，**`devflow_create`** 把聊天中商定的需求落成一张新 draft 卡，**`devflow_take`** 认领 ready 卡进入开发，**`devflow_transition`** 提交一次阶段移动。全部是 [`ctx.devflow`](../devflow/README.zh.md) 之上的薄 Consumer；journal 回放、边合法性与拒绝语义都在缝后面，因此结构非法的 journal 会以指明文件与行号的工具错误浮出。每个工具都作用于调用会话的工作区：会话头部带 `cwd` 的 agent 读写 `<cwd>/.devflow`，没有的调用者使用 store 配置的默认根——同一 host 上不同工作区的会话看到不同的看板。
 
 ## 契约
 

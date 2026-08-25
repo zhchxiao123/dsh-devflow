@@ -18,3 +18,4 @@ None; the package never assembles or sends provider requests.
 
 - **行按设计只读** — PRD 的三操作面把语义移动留在聊天面、干预留在 `/devflow`；面板未来唯一的可操作元素是应答待审批项，如今经审批 composer 呈现。
 - **每次 stage-changed 全量重拉** — 每个转发事件都完整重拉看板；增量帧等看板大到需要时再来。
+- **看板永远显示 store 的默认根** — Remote 读取面尚未携带工作区维度，任何会话看到的都是同一张板，与其工作区无关。
