@@ -6,18 +6,30 @@ Service Definition for the **`ctx.devflow` capability seam**: file-backed task c
 
 ## Service
 
-`DevflowStore` is an abstract Cordis `Service` on `ctx.devflow` (one implementation per context; a second registration throws). Read side:
+`DevflowStore` is an abstract Cordis `Service` on `ctx.devflow` (one implementation per context; a second registration throws).
 
 | Method | Behavior |
 |---|---|
 | `list(filter?)` | Cards ordered by id; `filter.stage` narrows to one current location. |
 | `read(id)` | One card with journal-derived state; a missing card throws. |
+| `resolve(request)` | Explicit defaulting: turns a caller `TransitionRequest` into the fully specified `TransitionSpec`. |
+| `transition(spec)` | Commits one move: revision CAS → edge check → `devflow/transition` waterfall → journal append (the only commit point) → projection rewrite → `devflow/stage-changed`. Domain rejections resolve `ok: false` with a stable code (`revision-mismatch`, `illegal-edge`, `vetoed`); only infrastructure failures reject. |
+| `claim(id, owner)` | Takes the card's exclusive lease; a held lease resolves with the current holder. |
 
-Current state always comes from journal replay; a card file's frontmatter is a rebuildable projection. Implementations must fail a read loudly on a structurally invalid journal (naming file and line) and must warn-and-override on projection drift, never adopt it.
+Current state always comes from journal replay; a card file's frontmatter is a rebuildable projection. Implementations must fail a read loudly on a structurally invalid journal (naming file and line), warn-and-override on projection drift, and publish state and notifications only after the journal committed. Legal edges (`isLegalTransition`): the pipeline order, rework from `reviewing`/`testing` back to `developing`, `blocked` entry from any non-terminal location, and recovery only to the exact interrupted stage.
 
 ## Stages and journal
 
 `DevStage` is the closed union `draft | designing | ready | developing | reviewing | testing | done`; `blocked` is a bypass location that remembers the stage it interrupted (`CardLocation = DevStage | 'blocked'`). The journal entry union is `created | transition | artifact`, decoded by `decodeJournalEntry` (the durable-boundary validator) and folded by `foldJournal`, which enforces: contiguous revisions from 1, `created` first and only first, transitions departing the current location, and blocked recovery returning exactly to the remembered stage.
+
+## Events
+
+| Event | Mode | Meaning |
+|---|---|---|
+| `devflow/transition` | `waterfall` | Single-decision pipeline before the commit; a policy listener that owns the decision returns `{ allowed: false, reason }` without calling `next()`. |
+| `devflow/stage-changed` | `emit` | A card settled at a new location after a committed transition. |
+
+The invariant companion validates the emit stream: per card, `stageRevision` strictly increases and every notification reports an actual move.
 
 ## Model Experience
 
@@ -29,4 +41,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **Read-only surface** — `list`/`read` only; `transition`, claims, the `devflow/*` events, and the transition waterfall arrive with the write-path slice, so consumers cannot yet move a card through this seam.
+- **No gate policies ship yet** — the `devflow/transition` waterfall passes through until the gates slice lands, so command gates and human approvals are not enforced on any edge.
+- **No lease-staleness contract** — `claim` is exclusive but the seam defines no heartbeat-timeout takeover; expired-lease recovery arrives with the stage-driver slice.

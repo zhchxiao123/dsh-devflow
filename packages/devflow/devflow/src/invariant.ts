@@ -1,11 +1,8 @@
-/**
- * Package-owned invariant companion for `@deepseek-ai/dsh-devflow`.
- * @module @deepseek-ai/dsh-devflow/invariant
- */
+/** Package-owned devflow event-stream invariants. @module @deepseek-ai/dsh-devflow/invariant */
 
-/* jscpd:ignore-start */
 import type { Context } from '@deepseek-ai/cordis'
-import type { InvariantInstaller } from '@deepseek-ai/dsh-invariants'
+import type { InvariantFailure, InvariantInstaller } from '@deepseek-ai/dsh-invariants'
+import type { CardLocation, DevCard } from './types.ts'
 
 const PACKAGE_NAME = '@deepseek-ai/dsh-devflow'
 
@@ -15,12 +12,22 @@ export const name = 'devflow-invariant'
 export const inject = ['invariants']
 
 /**
- * No runtime invariant: the read-side seam dispatches no devflow events and
- * owns no mutable authoritative stream — journal structural rules are enforced
- * at the durable read boundary by `foldJournal`, proven by package tests. The
- * stage-changed revision relation arrives with the write-path slice's event.
+ * Validate the `devflow/stage-changed` stream: per card, revisions strictly
+ * increase and every notification reports an actual move.
  */
-const install: InvariantInstaller = () => {}
+const install: InvariantInstaller = (ctx: Context, fail: InvariantFailure) => {
+  const lastRevision = new Map<string, number>()
+  ctx.on('devflow/stage-changed', (card: DevCard, from: CardLocation) => {
+    if (card.stage === from) {
+      fail(`devflow/stage-changed for card ${card.id} reports no move (still at "${from}")`)
+    }
+    const previous = lastRevision.get(card.id)
+    if (previous !== undefined && card.stageRevision <= previous) {
+      fail(`devflow/stage-changed for card ${card.id} carries rev ${card.stageRevision} after rev ${previous}; revisions must strictly increase`)
+    }
+    lastRevision.set(card.id, card.stageRevision)
+  }, { global: true })
+}
 
 /**
  * Register this package's invariant companion.
@@ -29,4 +36,3 @@ const install: InvariantInstaller = () => {}
  */
 export const apply = (ctx: Context): Promise<() => void> =>
   Promise.resolve(ctx.invariants.register(PACKAGE_NAME, install))
-/* jscpd:ignore-end */

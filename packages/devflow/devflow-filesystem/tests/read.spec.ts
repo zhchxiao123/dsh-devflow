@@ -124,14 +124,17 @@ describe('FilesystemDevflowStore reads', () => {
     await expect(store.read(DevflowCardId('0005-bad'))).rejects.toThrow(message)
   })
 
-  it('rejects a card missing its journal or card file, and an absent card id', async () => {
+  it('rejects a card missing its journal; a lost card file degrades to the journal-only view', async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-devflow-fs-'))
     await writeCard('0006-no-journal', { card: card('title: No journal') })
     await writeCard('0007-no-card', { journal: JOURNAL_TO_DESIGNING })
     const store = await boot()
     await expect(store.read(DevflowCardId('0006-no-journal'))).rejects.toThrow(/missing its required file.*journal\.jsonl/)
-    await expect(store.read(DevflowCardId('0007-no-card'))).rejects.toThrow(/missing its required file.*card\.md/)
     await expect(store.read(DevflowCardId('0099-none'))).rejects.toThrow(/missing its required file/)
+    const warn = vi.spyOn(context!.logger, 'warn').mockImplementation(() => {})
+    const rebuilt = await store.read(DevflowCardId('0007-no-card'))
+    expect(rebuilt).toMatchObject({ title: '0007-no-card', stage: 'designing', stageRevision: 3, body: '' })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('lost its projection file'))
   })
 
   it.each([
@@ -167,7 +170,11 @@ describe('FilesystemDevflowStore reads', () => {
     const store = await boot()
     const tasksDir = join(root, 'tasks')
     const cardFile = join(tasksDir, '0009-locked', 'card.md')
+    const journalFile = join(tasksDir, '0009-locked', 'journal.jsonl')
     try {
+      await chmod(journalFile, 0o000)
+      await expect(store.read(DevflowCardId('0009-locked'))).rejects.toThrow(/EACCES/)
+      await chmod(journalFile, 0o644)
       await chmod(cardFile, 0o000)
       await expect(store.read(DevflowCardId('0009-locked'))).rejects.toThrow(/EACCES/)
       await chmod(tasksDir, 0o000)
@@ -175,6 +182,7 @@ describe('FilesystemDevflowStore reads', () => {
     } finally {
       await chmod(tasksDir, 0o755)
       await chmod(cardFile, 0o644)
+      await chmod(journalFile, 0o644)
     }
   })
 

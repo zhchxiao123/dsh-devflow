@@ -393,6 +393,22 @@ Types: [ContentBlock](subsystems/core.md) · [TokenUsage](subsystems/llm-streami
 
 Source: [`packages/compaction/compaction/src/types.ts:33`](../packages/compaction/compaction/src/types.ts)
 
+### `devflow/*`
+
+<a id="devflowtransition--log-only"></a>
+
+#### `devflow/transition` — log-only
+
+```ts persistence-catalog
+/**
+ * Records one committed agent-initiated devflow stage move.
+ * @param data - card identity, the move, and the post-move revision.
+ */
+'devflow/transition': DevflowTransitionData
+```
+
+Source: [`packages/devflow/tool-devflow/src/types.ts:27`](../packages/devflow/tool-devflow/src/types.ts)
+
 ### `feedback/*`
 
 <a id="feedbackrecord--log-only"></a>

@@ -82,7 +82,7 @@ interface CardFilter {
 
 ## Service behavior
 
-The abstract [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition specifies journal-authoritative `list`/`read` with fail-loud invalid journals and warn-and-override projection drift; [`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) is the file Service Provider and [`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.md) the model-facing Consumer. The write path (transitions, claims, the `devflow/transition` waterfall) lands with the later PRD slices.
+The abstract [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition specifies journal-authoritative `list`/`read` with fail-loud invalid journals and warn-and-override projection drift, the explicit `resolve` request/spec split, the `transition` pipeline (revision CAS → edge legality → the `devflow/transition` waterfall → journal append as the only commit point → projection rewrite → `devflow/stage-changed`), and the exclusive `claim` lease. [`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) is the file Service Provider and [`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.md) the model-facing Consumer. Gate policies on the waterfall land with the later PRD slices.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -117,6 +117,74 @@ abstract list(filter?: CardFilter): Promise<DevCard[]>
  * @returns the card with journal-derived current state.
  */
 abstract read(id: DevflowCardId): Promise<DevCard>
+
+/**
+ * Apply implementation-owned defaults to a transition request.
+ * @param request - the caller's request.
+ * @returns the fully specified spec to hand to {@link transition}.
+ */
+abstract resolve(request: TransitionRequest): TransitionSpec
+
+/**
+ * Commit one stage move: revision check, edge check, the
+ * `devflow/transition` waterfall, the journal append (the only commit
+ * point), the projection rewrite, then `devflow/stage-changed`. State and
+ * notifications publish only after the journal committed.
+ * @param spec - a resolved spec from {@link resolve}, never a raw request.
+ * @returns the outcome; domain rejections resolve with `ok: false`.
+ */
+abstract transition(spec: TransitionSpec): Promise<TransitionResult>
+
+/**
+ * Take the card's exclusive lease.
+ * @param id - the card to claim.
+ * @param owner - the prospective holder, recorded in the lease.
+ * @returns the live handle, or the current holder when the lease is taken.
+ */
+abstract claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult>
+```
+
+Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)
+
+<a id="devflow-events"></a>
+
+### `devflow/*` events
+
+<a id="devflowstage-changed--emit"></a>
+
+#### `devflow/stage-changed` — emit
+
+A card settled at a new location after a committed transition.
+
+```ts cordis-catalog
+/**
+ * A card settled at a new location after a committed transition.
+ * @mode emit
+ * @param card - the card after the move, `stageRevision` already advanced.
+ * @param from - the location the card departed.
+ */
+'devflow/stage-changed'(card: DevCard, from: CardLocation): void
+```
+
+Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)
+
+<a id="devflowtransition--waterfall"></a>
+
+#### `devflow/transition` — waterfall
+
+Single-decision transition pipeline. The store dispatches this after the revision and edge checks and before the journal commit; a policy listener that owns the decision returns `{ allowed: false, reason }` without calling `next()`, while an observing listener must delegate.
+
+```ts cordis-catalog
+/**
+ * Single-decision transition pipeline. The store dispatches this after the
+ * revision and edge checks and before the journal commit; a policy
+ * listener that owns the decision returns `{ allowed: false, reason }`
+ * without calling `next()`, while an observing listener must delegate.
+ * @param spec - the fully resolved transition about to commit.
+ * @param next - delegate to the remaining listeners, finally `{ allowed: true }`.
+ * @mode waterfall
+ */
+'devflow/transition'(spec: TransitionSpec, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
 ```
 
 Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)

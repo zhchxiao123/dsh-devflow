@@ -8,16 +8,47 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import type { CardFilter, DevCard, DevflowCardId } from './types.ts'
+import type {
+  CardFilter,
+  CardLocation,
+  ClaimResult,
+  DevActor,
+  DevCard,
+  DevflowCardId,
+  TransitionDecision,
+  TransitionRequest,
+  TransitionResult,
+  TransitionSpec,
+} from './types.ts'
 
 export type * from './types.ts'
-export { DEV_STAGES, DevflowCardId, isCardLocation, isDevStage } from './stages.ts'
+export { DEV_STAGES, DevflowCardId, isCardLocation, isDevStage, isLegalTransition } from './stages.ts'
 export { decodeJournalEntry, foldJournal } from './journal.ts'
 export type { JournalFoldState } from './journal.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
     devflow: DevflowStore
+  }
+
+  interface Events {
+    /**
+     * Single-decision transition pipeline. The store dispatches this after the
+     * revision and edge checks and before the journal commit; a policy
+     * listener that owns the decision returns `{ allowed: false, reason }`
+     * without calling `next()`, while an observing listener must delegate.
+     * @param spec - the fully resolved transition about to commit.
+     * @param next - delegate to the remaining listeners, finally `{ allowed: true }`.
+     * @mode waterfall
+     */
+    'devflow/transition'(spec: TransitionSpec, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
+    /**
+     * A card settled at a new location after a committed transition.
+     * @mode emit
+     * @param card - the card after the move, `stageRevision` already advanced.
+     * @param from - the location the card departed.
+     */
+    'devflow/stage-changed'(card: DevCard, from: CardLocation): void
   }
 }
 
@@ -52,6 +83,31 @@ export abstract class DevflowStore extends Service {
    * @returns the card with journal-derived current state.
    */
   abstract read(id: DevflowCardId): Promise<DevCard>
+
+  /**
+   * Apply implementation-owned defaults to a transition request.
+   * @param request - the caller's request.
+   * @returns the fully specified spec to hand to {@link transition}.
+   */
+  abstract resolve(request: TransitionRequest): TransitionSpec
+
+  /**
+   * Commit one stage move: revision check, edge check, the
+   * `devflow/transition` waterfall, the journal append (the only commit
+   * point), the projection rewrite, then `devflow/stage-changed`. State and
+   * notifications publish only after the journal committed.
+   * @param spec - a resolved spec from {@link resolve}, never a raw request.
+   * @returns the outcome; domain rejections resolve with `ok: false`.
+   */
+  abstract transition(spec: TransitionSpec): Promise<TransitionResult>
+
+  /**
+   * Take the card's exclusive lease.
+   * @param id - the card to claim.
+   * @param owner - the prospective holder, recorded in the lease.
+   * @returns the live handle, or the current holder when the lease is taken.
+   */
+  abstract claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult>
 }
 
 export default DevflowStore

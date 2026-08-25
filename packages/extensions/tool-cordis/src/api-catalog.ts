@@ -694,6 +694,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'id', description: 'the card id (its directory name).' }],
         returns: 'the card with journal-derived current state.',
       },
+      {
+        signature: 'abstract resolve(request: TransitionRequest): TransitionSpec',
+        description: 'Apply implementation-owned defaults to a transition request.',
+        parameters: [{ name: 'request', description: 'the caller\'s request.' }],
+        returns: 'the fully specified spec to hand to {@link transition}.',
+      },
+      {
+        signature: 'abstract transition(spec: TransitionSpec): Promise<TransitionResult>',
+        description: 'Commit one stage move: revision check, edge check, the `devflow/transition` waterfall, the journal append (the only commit point), the projection rewrite, then `devflow/stage-changed`. State and notifications publish only after the journal committed.',
+        parameters: [{ name: 'spec', description: 'a resolved spec from {@link resolve}, never a raw request.' }],
+        returns: 'the outcome; domain rejections resolve with `ok: false`.',
+      },
+      {
+        signature: 'abstract claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult>',
+        description: 'Take the card\'s exclusive lease.',
+        parameters: [{ name: 'id', description: 'the card to claim.' }, { name: 'owner', description: 'the prospective holder, recorded in the lease.' }],
+        returns: 'the live handle, or the current holder when the lease is taken.',
+      },
     ],
   },
   {
@@ -2585,6 +2603,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
   },
   {
+    name: 'devflow/stage-changed',
+    mode: 'emit',
+    signature: '\'devflow/stage-changed\'(card: DevCard, from: CardLocation): void',
+    summary: 'A card settled at a new location after a committed transition.',
+    description: 'A card settled at a new location after a committed transition.',
+    parameters: [{ name: 'card', description: 'the card after the move, `stageRevision` already advanced.' }, { name: 'from', description: 'the location the card departed.' }],
+  },
+  {
+    name: 'devflow/transition',
+    mode: 'waterfall',
+    signature: '\'devflow/transition\'(spec: TransitionSpec, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>',
+    summary: 'Single-decision transition pipeline.',
+    description: 'Single-decision transition pipeline. The store dispatches this after the revision and edge checks and before the journal commit; a policy listener that owns the decision returns `{ allowed: false, reason }` without calling `next()`, while an observing listener must delegate.',
+    parameters: [{ name: 'spec', description: 'the fully resolved transition about to commit.' }, { name: 'next', description: 'delegate to the remaining listeners, finally `{ allowed: true }`.' }],
+  },
+  {
     name: 'domain/changed',
     mode: 'emit',
     signature: '\'domain/changed\'(change: DomainChanged): void',
@@ -3049,6 +3083,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CardLocation = DevStage | \'blocked\';',
   },
   {
+    name: 'ClaimHandle',
+    declaration: 'export interface ClaimHandle {\n    id: DevflowCardId;\n    owner: DevActor;\n    heartbeat(): Promise<void>;\n    release(): Promise<void>;\n}',
+  },
+  {
+    name: 'ClaimResult',
+    declaration: 'export type ClaimResult = {\n    ok: true;\n    handle: ClaimHandle;\n} | {\n    ok: false;\n    holder: DevActor;\n    message: string;\n};',
+  },
+  {
     name: 'ClientResponse',
     declaration: 'export interface ClientResponse {\n    type: \'client-response\';\n    rpcId: RpcId;\n    result: RpcResult<unknown>;\n}',
   },
@@ -3251,6 +3293,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CredentialRef',
     declaration: 'export type CredentialRef = Branded<\'CredentialRef\'>;',
+  },
+  {
+    name: 'DevActor',
+    declaration: 'export type DevActor = {\n    kind: \'human\';\n    name?: string;\n} | {\n    kind: \'agent\';\n    session?: string;\n} | {\n    kind: \'command\';\n    name?: string;\n};',
   },
   {
     name: 'DevCard',
@@ -4891,6 +4937,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ToolSchema',
     declaration: 'export interface ToolSchema {\n    name: string;\n    description: string;\n    parameters: Record<string, unknown>;\n}',
+  },
+  {
+    name: 'TransitionDecision',
+    declaration: 'export type TransitionDecision = {\n    allowed: true;\n} | {\n    allowed: false;\n    reason: string;\n};',
+  },
+  {
+    name: 'TransitionRejectionCode',
+    declaration: 'export type TransitionRejectionCode = \'revision-mismatch\' | \'illegal-edge\' | \'vetoed\';',
+  },
+  {
+    name: 'TransitionRequest',
+    declaration: 'export interface TransitionRequest {\n    id: DevflowCardId;\n    to: CardLocation;\n    expectedRevision: number;\n    by: DevActor;\n    reason?: string;\n}',
+  },
+  {
+    name: 'TransitionResult',
+    declaration: 'export type TransitionResult = {\n    ok: true;\n    card: DevCard;\n    from: CardLocation;\n} | {\n    ok: false;\n    code: TransitionRejectionCode;\n    message: string;\n};',
+  },
+  {
+    name: 'TransitionSpec',
+    declaration: 'export interface TransitionSpec extends TransitionRequest {\n    at: string;\n}',
   },
   {
     name: 'TurnEndCancelCause',

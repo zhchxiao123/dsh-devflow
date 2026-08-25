@@ -6,7 +6,11 @@
 
 ## 读取行为
 
-`list` 扫描 `<root>/tasks`（根目录缺失时返回空列表；非卡片目录的条目被跳过），`read` 加载单张卡片。每次加载都经 Definition 的 fold 回放 `journal.jsonl`：非法 JSON 行、畸形条目或断裂的流都会以指明文件与行号的错误使读取失败——卡片绝不被静默跳过。`card.md` frontmatter 要求 `title`；其 `stage`/`stageRevision` 字段是投影，漂移时告警并被 journal 覆盖。缺失任一必需文件的卡片以该文件名报错。
+`list` 扫描 `<root>/tasks`（根目录缺失时返回空列表；非卡片目录的条目被跳过），`read` 加载单张卡片。每次加载都经 Definition 的 fold 回放 `journal.jsonl`：非法 JSON 行、畸形条目或断裂的流都会以指明文件与行号的错误使读取失败——卡片绝不被静默跳过。`card.md` frontmatter 要求 `title`；其 `stage`/`stageRevision` 字段是投影，漂移时告警并被 journal 覆盖。缺 journal 的卡片 fail loud；丢失的 `card.md` 降级为带告警的 journal-only 视图（title 归 frontmatter 所有、不可恢复），并由下一次已提交的流转重新物化。
+
+## 写入行为
+
+`transition` 进程内按卡片串行，随后依次执行 revision CAS、边合法性与 `devflow/transition` waterfall，然后追加 journal 条目——唯一提交点；追加失败则整个移动失败且不发布任何状态。提交后原子重写 frontmatter 投影（临时文件 + rename，保留无关字段与正文；失败仅告警）并 emit `devflow/stage-changed`。`claim` 以 `O_EXCL` 创建 `claim.json`：第二次认领解析出当前持有者，`heartbeat()` 刷新存活标记，`release()` 幂等删除文件。跨进程互斥依赖租约，而非 journal 追加。
 
 ## 配置
 
@@ -31,5 +35,6 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **只读 Provider** — 流转、journal 追加、租约与投影原子重写随写路径切片到来；在那之前唯一的写入者是人和外部进程。
+- **跨进程流转竞争不受 CAS 保护** — revision 检查与 journal 追加是两次无文件锁的文件系统操作，两个*进程*同时移动一张未认领的卡可能交错；进程内移动已串行，跨进程互斥机制是租约。
+- **无租约过期接管** — 崩溃持有者的 `claim.json` 需手工清除；心跳超时接管随阶段驱动切片到来。
 - **无变更监听** — 读取按需进行；阶段驱动器的唤醒监听随 driver 切片到来。

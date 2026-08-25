@@ -2,7 +2,7 @@
 // the filesystem provider and the devflow tools, and the model-facing calls
 // read journal-derived state end to end — including the fail-loud journal path
 // surfacing as a tool error and provider misconfiguration failing the boot.
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -11,7 +11,9 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { CallId } from '@deepseek-ai/dsh-llm'
-import AgentRegistry from '@deepseek-ai/dsh-agent'
+import AgentRegistry, { Inbox } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import FilesystemDevflowStore from '@deepseek-ai/dsh-devflow-filesystem'
@@ -76,12 +78,33 @@ function resultText(result: { content: { type: string; text?: string }[] }): str
   return result.content.filter(block => block.type === 'text').map(block => block.text).join('')
 }
 
-async function execute(ctx: Context, name: string, args: object): Promise<{ isError: boolean | undefined; text: string }> {
+function agent(ctx: Context, name: string): Agent {
+  const scope = ctx.plugin(() => {})
+  const id = SessionId(name)
+  const session = Session.create(id)
+  const value: Agent = {
+    id, options: {}, session, inbox: new Inbox(session, { inserted: () => {}, discarded: () => {}, claimed: () => {} }),
+    status: 'idle', ctx: scope.ctx,
+    followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
+    runMaintenance: task => task(new AbortController().signal),
+    whenIdle: () => Promise.resolve(),
+  }
+  ctx.agents.register(value)
+  return value
+}
+
+async function execute(
+  ctx: Context,
+  name: string,
+  args: object,
+  owner?: Agent,
+): Promise<{ isError: boolean | undefined; text: string }> {
   const result = await ctx.tools.execute({
     signal: new AbortController().signal,
-    callId: CallId(`devflow-${name}`),
+    callId: CallId(`devflow-${name}-${JSON.stringify(args).length}`),
     name,
     arguments: args,
+    ...owner === undefined ? {} : { agent: owner },
   })
   return { isError: result.isError, text: resultText(result) }
 }
@@ -174,5 +197,115 @@ describe('tool-devflow real Loader composition through cordis.yml', () => {
 
   it('fails loading when the provider root is not a string', async () => {
     await expect(boot('    root: 7')).rejects.toThrow(/root/)
+  }, 30_000)
+
+  it('takes a ready card and transitions it end to end, recording session events', async () => {
+    const devflowRoot = await mkdtemp(join(tmpdir(), 'dsh-devflow-data-'))
+    try {
+      await writeCard(
+        devflowRoot,
+        '0044-ready-card',
+        '---\ntitle: Ready work\nstage: ready\nstageRevision: 3\n---\n\nDo it.\n',
+        [
+          '{"rev":1,"at":"t1","type":"created","by":{"kind":"human"}}',
+          '{"rev":2,"at":"t2","type":"transition","from":"draft","to":"designing"}',
+          '{"rev":3,"at":"t3","type":"transition","from":"designing","to":"ready"}',
+        ].join('\n') + '\n',
+      )
+      const ctx = await boot(`    root: ${JSON.stringify(devflowRoot)}`)
+      const owner = agent(ctx, 'devflow-loader-agent')
+
+      const take = await execute(ctx, 'devflow_take', { id: '0044-ready-card', expectedRevision: 3 }, owner)
+      expect(take.isError).toBe(false)
+      expect(take.text).toContain('moved ready -> developing (rev 4)')
+      await expect(readFile(join(devflowRoot, 'tasks', '0044-ready-card', 'claim.json'), 'utf8'))
+        .resolves.toContain('"kind": "agent"')
+
+      // A second agent cannot take the claimed card; the failure has no side effects.
+      const rival = agent(ctx, 'devflow-loader-rival')
+      const rivalTake = await execute(ctx, 'devflow_take', { id: '0044-ready-card', expectedRevision: 4 }, rival)
+      expect(rivalTake.isError).toBe(true)
+      expect(rivalTake.text).toContain('already claimed')
+
+      const moveOn = await execute(
+        ctx,
+        'devflow_transition',
+        { id: '0044-ready-card', to: 'reviewing', expectedRevision: 4, reason: 'work finished' },
+        owner,
+      )
+      expect(moveOn.isError).toBe(false)
+      expect(moveOn.text).toContain('moved developing -> reviewing (rev 5)')
+
+      const stale = await execute(
+        ctx,
+        'devflow_transition',
+        { id: '0044-ready-card', to: 'testing', expectedRevision: 4 },
+        owner,
+      )
+      expect(stale.isError).toBe(true)
+      expect(stale.text).toContain('at revision 5, not the expected 4')
+
+      const recorded = owner.session.events.filter(event => event.type === 'devflow/transition')
+      expect(recorded.map(event => event.data)).toEqual([
+        { id: '0044-ready-card', from: 'ready', to: 'developing', revision: 4 },
+        { id: '0044-ready-card', from: 'developing', to: 'reviewing', revision: 5, reason: 'work finished' },
+      ])
+
+      // The journal is replayable authority: a fresh read agrees with the tools.
+      const show = await execute(ctx, 'devflow_show', { id: '0044-ready-card' }, owner)
+      expect(show.text).toContain('[reviewing] Ready work (rev 5)')
+
+      // A take whose move is rejected releases the fresh lease before erroring.
+      await writeCard(
+        devflowRoot,
+        '0046-blocked',
+        '---\ntitle: Blocked take\n---\nbody\n',
+        [
+          '{"rev":1,"at":"t1","type":"created","by":{"kind":"human"}}',
+          '{"rev":2,"at":"t2","type":"transition","from":"draft","to":"blocked"}',
+        ].join('\n') + '\n',
+      )
+      const notReady = await execute(ctx, 'devflow_take', { id: '0046-blocked', expectedRevision: 2 }, rival)
+      expect(notReady.isError).toBe(true)
+      expect(notReady.text).toContain('cannot move from "blocked" to "developing"')
+      await expect(readFile(join(devflowRoot, 'tasks', '0046-blocked', 'claim.json'), 'utf8'))
+        .rejects.toThrow(/ENOENT/)
+
+      // Mutation render intent: generic edit cards, pure of args.
+      expect(ctx.tools.get('devflow_transition')?.presentCall?.({ id: 'x', to: 'ready', expectedRevision: 2 })).toEqual({
+        card: 'generic',
+        title: 'Move devflow card x to ready',
+        kind: 'edit',
+        rawInput: { id: 'x', to: 'ready', expectedRevision: 2 },
+      })
+      expect(ctx.tools.get('devflow_take')?.presentCall?.({ id: 'x', expectedRevision: 2 })).toEqual({
+        card: 'generic',
+        title: 'Take devflow card x',
+        kind: 'edit',
+        rawInput: { id: 'x', expectedRevision: 2 },
+      })
+    } finally {
+      await rm(devflowRoot, { recursive: true, force: true })
+    }
+  }, 30_000)
+
+  it('rejects a non-agent mutation without touching the card', async () => {
+    const devflowRoot = await mkdtemp(join(tmpdir(), 'dsh-devflow-data-'))
+    try {
+      await writeCard(
+        devflowRoot,
+        '0045-untouched',
+        '---\ntitle: Untouched\n---\nbody\n',
+        '{"rev":1,"at":"t1","type":"created","by":{"kind":"human"}}\n',
+      )
+      const ctx = await boot(`    root: ${JSON.stringify(devflowRoot)}`)
+      const result = await execute(ctx, 'devflow_transition', { id: '0045-untouched', to: 'designing', expectedRevision: 1 })
+      expect(result.isError).toBe(true)
+      expect(result.text).toContain('require an owning agent session')
+      const journal = await readFile(join(devflowRoot, 'tasks', '0045-untouched', 'journal.jsonl'), 'utf8')
+      expect(journal.trim().split('\n')).toHaveLength(1)
+    } finally {
+      await rm(devflowRoot, { recursive: true, force: true })
+    }
   }, 30_000)
 })

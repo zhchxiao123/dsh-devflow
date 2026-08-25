@@ -82,7 +82,7 @@ interface CardFilter {
 
 ## 服务行为
 
-抽象的 [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition 规定 journal 权威的 `list`/`read`：journal 非法则读取 fail-loud，投影漂移告警并覆盖；[`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) 是文件 Service Provider，[`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.zh.md) 是模型侧 Consumer。写路径（流转、租约、`devflow/transition` waterfall）随 PRD 的后续切片落地。
+抽象的 [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition 规定 journal 权威的 `list`/`read`（journal 非法则读取 fail-loud，投影漂移告警并覆盖）、显式的 `resolve` request/spec 拆分、`transition` 管线（revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加作为唯一提交点 → 投影重写 → `devflow/stage-changed`）与独占 `claim` 租约。[`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) 是文件 Service Provider，[`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.zh.md) 是模型侧 Consumer。waterfall 上的门禁策略随 PRD 的后续切片落地。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -117,6 +117,74 @@ abstract list(filter?: CardFilter): Promise<DevCard[]>
  * @returns the card with journal-derived current state.
  */
 abstract read(id: DevflowCardId): Promise<DevCard>
+
+/**
+ * Apply implementation-owned defaults to a transition request.
+ * @param request - the caller's request.
+ * @returns the fully specified spec to hand to {@link transition}.
+ */
+abstract resolve(request: TransitionRequest): TransitionSpec
+
+/**
+ * Commit one stage move: revision check, edge check, the
+ * `devflow/transition` waterfall, the journal append (the only commit
+ * point), the projection rewrite, then `devflow/stage-changed`. State and
+ * notifications publish only after the journal committed.
+ * @param spec - a resolved spec from {@link resolve}, never a raw request.
+ * @returns the outcome; domain rejections resolve with `ok: false`.
+ */
+abstract transition(spec: TransitionSpec): Promise<TransitionResult>
+
+/**
+ * Take the card's exclusive lease.
+ * @param id - the card to claim.
+ * @param owner - the prospective holder, recorded in the lease.
+ * @returns the live handle, or the current holder when the lease is taken.
+ */
+abstract claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult>
+```
+
+Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)
+
+<a id="devflow-events"></a>
+
+### `devflow/*` events
+
+<a id="devflowstage-changed--emit"></a>
+
+#### `devflow/stage-changed` — emit
+
+A card settled at a new location after a committed transition.
+
+```ts cordis-catalog
+/**
+ * A card settled at a new location after a committed transition.
+ * @mode emit
+ * @param card - the card after the move, `stageRevision` already advanced.
+ * @param from - the location the card departed.
+ */
+'devflow/stage-changed'(card: DevCard, from: CardLocation): void
+```
+
+Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)
+
+<a id="devflowtransition--waterfall"></a>
+
+#### `devflow/transition` — waterfall
+
+Single-decision transition pipeline. The store dispatches this after the revision and edge checks and before the journal commit; a policy listener that owns the decision returns `{ allowed: false, reason }` without calling `next()`, while an observing listener must delegate.
+
+```ts cordis-catalog
+/**
+ * Single-decision transition pipeline. The store dispatches this after the
+ * revision and edge checks and before the journal commit; a policy
+ * listener that owns the decision returns `{ allowed: false, reason }`
+ * without calling `next()`, while an observing listener must delegate.
+ * @param spec - the fully resolved transition about to commit.
+ * @param next - delegate to the remaining listeners, finally `{ allowed: true }`.
+ * @mode waterfall
+ */
+'devflow/transition'(spec: TransitionSpec, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
 ```
 
 Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)

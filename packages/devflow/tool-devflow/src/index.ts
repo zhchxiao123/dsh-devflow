@@ -1,15 +1,24 @@
 /**
- * Model-facing devflow read tools: `devflow_list` surveys the task board and
- * `devflow_show` reads one card. Both are thin Consumers over `ctx.devflow`;
- * state derivation and failure semantics live behind the seam. Named exports
- * preserve loader injection metadata.
+ * Model-facing devflow tools: `devflow_list` surveys the task board,
+ * `devflow_show` reads one card, `devflow_take` claims a ready card into
+ * development, and `devflow_transition` commits one stage move. All are thin
+ * Consumers over `ctx.devflow`; state derivation, edge legality, and rejection
+ * semantics live behind the seam, and every committed agent-initiated move is
+ * also recorded in the calling agent's Session. Named exports preserve loader
+ * injection metadata.
  * @module @deepseek-ai/dsh-tool-devflow
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { DEV_STAGES, DevflowCardId } from '@deepseek-ai/dsh-devflow'
-import type { CardFilter, CardLocation, DevCard } from '@deepseek-ai/dsh-devflow'
+import type { CardFilter, CardLocation, DevActor, DevCard, TransitionResult } from '@deepseek-ai/dsh-devflow'
+// The `devflow/transition` SessionEventMap declaration lives in src/types.ts
+// (its one home); this re-export projects the type face onto the package root
+// AND keeps the module edge in the emitted index.d.ts, so aggregate programs
+// consuming the declarations still receive the SessionEventMap merge.
+export type * from './types.ts'
 
 export const name = 'tool-devflow'
 export const inject = ['tools', 'devflow']
@@ -30,6 +39,41 @@ const CARD_SUMMARY_SCHEMA = {
 
 function summarize(card: DevCard): { id: string; title: string; stage: CardLocation; stageRevision: number } {
   return { id: card.id, title: card.title, stage: card.stage, stageRevision: card.stageRevision }
+}
+
+/**
+ * The acting agent; a non-agent caller has no owning session to attribute a
+ * move to and is rejected.
+ * @param exec - the tool execution context.
+ * @returns the executing agent.
+ */
+function requireAgent(exec: ToolRunContext): NonNullable<ToolRunContext['agent']> {
+  if (!exec.agent) {
+    throw new Error('devflow mutations require an owning agent session')
+  }
+  return exec.agent
+}
+
+/**
+ * Record a committed move in the calling agent's Session and shape the tool value.
+ * @param agent - the agent whose session receives the durable record.
+ * @param result - a successful transition result.
+ * @param reason - the move rationale forwarded to the durable record.
+ * @returns the canonical tool value.
+ */
+function recordCommitted(
+  agent: NonNullable<ToolRunContext['agent']>,
+  result: Extract<TransitionResult, { ok: true }>,
+  reason: string | undefined,
+): { id: string; from: CardLocation; to: CardLocation; stageRevision: number } {
+  agent.session.append('devflow/transition', {
+    id: result.card.id,
+    from: result.from,
+    to: result.card.stage,
+    revision: result.card.stageRevision,
+    ...reason !== undefined ? { reason } : {},
+  })
+  return { id: result.card.id, from: result.from, to: result.card.stage, stageRevision: result.card.stageRevision }
 }
 
 /**
@@ -129,6 +173,109 @@ export function apply(ctx: Context): void {
       title: `Show devflow card ${args.id}`,
       kind: 'read',
       rawInput: args.id,
+    }),
+  }))
+
+  const TRANSITION_OUTPUT = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      id: { type: 'string', required: true },
+      from: { type: 'string', required: true, enum: [...LOCATIONS] },
+      to: { type: 'string', required: true, enum: [...LOCATIONS] },
+      stageRevision: { type: 'integer', required: true },
+    },
+  } as const
+
+  const renderMove = (value: { id: string; from: string; to: string; stageRevision: number }): { type: 'text'; text: string }[] => [{
+    type: 'text',
+    text: `Card ${value.id} moved ${value.from} -> ${value.to} (rev ${value.stageRevision}).`,
+  }]
+
+  ctx.tools.register(defineTool({
+    name: 'devflow_transition',
+    description:
+      'Move one devflow task card to a new stage. Pass the `stageRevision` you last observed '
+      + '(from devflow_list or devflow_show): the move is rejected if the card changed since. '
+      + 'Rejections name the cause — a stale revision, an illegal edge, or a policy veto — '
+      + 'and are not retried automatically. Provide `reason` when reworking a card backwards.',
+    parameters: {
+      id: { type: 'string', required: true, description: 'The card id, as listed by devflow_list.' },
+      to: {
+        type: 'string',
+        required: true,
+        enum: [...LOCATIONS],
+        description: 'Target stage; must be a legal edge from the card\'s current stage.',
+      },
+      expectedRevision: {
+        type: 'integer',
+        required: true,
+        description: 'The stageRevision you last observed for this card.',
+      },
+      reason: { type: 'string', description: 'Why the card moves; recorded in the card history.' },
+    },
+    output: { schema: TRANSITION_OUTPUT, render: (_args, value) => renderMove(value) },
+    async execute(args, exec) {
+      const agent = requireAgent(exec)
+      const by: DevActor = { kind: 'agent', session: agent.session.id }
+      const result = await ctx.devflow.transition(ctx.devflow.resolve({
+        id: DevflowCardId(args.id),
+        to: args.to,
+        expectedRevision: args.expectedRevision,
+        by,
+        ...args.reason !== undefined ? { reason: args.reason } : {},
+      }))
+      if (!result.ok) throw new Error(result.message)
+      return recordCommitted(agent, result, args.reason)
+    },
+    presentCall: args => ({
+      card: 'generic',
+      title: `Move devflow card ${args.id} to ${args.to}`,
+      kind: 'edit',
+      rawInput: { id: args.id, to: args.to, expectedRevision: args.expectedRevision },
+    }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'devflow_take',
+    description:
+      'Claim a ready devflow task card and start developing it: takes the card\'s exclusive '
+      + 'lease, then moves it ready -> developing. Fails without side effects if the card is '
+      + 'already claimed, is not at ready, or changed since the `stageRevision` you observed.',
+    parameters: {
+      id: { type: 'string', required: true, description: 'The card id, as listed by devflow_list.' },
+      expectedRevision: {
+        type: 'integer',
+        required: true,
+        description: 'The stageRevision you last observed for this card.',
+      },
+    },
+    output: { schema: TRANSITION_OUTPUT, render: (_args, value) => renderMove(value) },
+    async execute(args, exec) {
+      const agent = requireAgent(exec)
+      const by: DevActor = { kind: 'agent', session: agent.session.id }
+      const id = DevflowCardId(args.id)
+      const claim = await ctx.devflow.claim(id, by)
+      if (!claim.ok) throw new Error(claim.message)
+      const result = await ctx.devflow.transition(ctx.devflow.resolve({
+        id,
+        to: 'developing',
+        expectedRevision: args.expectedRevision,
+        by,
+      }))
+      if (!result.ok) {
+        // The failed take must leave no side effects; the lease is released
+        // before the rejection reaches the model.
+        await claim.handle.release()
+        throw new Error(result.message)
+      }
+      return recordCommitted(agent, result, undefined)
+    },
+    presentCall: args => ({
+      card: 'generic',
+      title: `Take devflow card ${args.id}`,
+      kind: 'edit',
+      rawInput: { id: args.id, expectedRevision: args.expectedRevision },
     }),
   }))
 }

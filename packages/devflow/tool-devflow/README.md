@@ -2,15 +2,17 @@
 
 English | [中文](README.zh.md)
 
-The model-facing devflow read tools: **`devflow_list`** surveys the workspace task board and **`devflow_show`** reads one card. Both are thin Consumers over [`ctx.devflow`](../devflow/README.md); journal replay, drift handling, and fail-loud semantics live behind the seam, so a structurally invalid journal surfaces as a tool error naming the file and line.
+The model-facing devflow tools: **`devflow_list`** surveys the workspace task board, **`devflow_show`** reads one card, **`devflow_take`** claims a ready card into development, and **`devflow_transition`** commits one stage move. All are thin Consumers over [`ctx.devflow`](../devflow/README.md); journal replay, edge legality, and rejection semantics live behind the seam, so a structurally invalid journal surfaces as a tool error naming the file and line.
 
 ## Contract
 
-`devflow_list({ stage? })` returns `{ cards }` — id, title, current stage, and `stageRevision` per card, ordered by id; `stage` narrows to one location (a pipeline stage or `blocked`). `devflow_show({ id })` returns the card's title, stage, `stageRevision`, optional `blockedFrom`, card-file path, registered artifacts, and full Markdown body. Neither tool mutates anything; transitions arrive with the write-path slice as separate tools.
+`devflow_list({ stage? })` returns `{ cards }` — id, title, current stage, and `stageRevision` per card, ordered by id; `stage` narrows to one location (a pipeline stage or `blocked`). `devflow_show({ id })` returns the card's title, stage, `stageRevision`, optional `blockedFrom`, card-file path, registered artifacts, and full Markdown body.
+
+The mutations require an owning agent session (a non-agent caller is rejected before any effect). `devflow_transition({ id, to, expectedRevision, reason? })` resolves and commits one move; a stale revision, illegal edge, or policy veto returns a tool error carrying the seam's stable message. `devflow_take({ id, expectedRevision })` claims the card's exclusive lease and moves it `ready -> developing`; a failed move releases the lease before the rejection reaches the model, so a failed take has no side effects. Every committed move appends a `devflow/transition` event to the calling agent's Session (the `.devflow` journal remains the authority; the event is the session-side trace).
 
 ## Render intent
 
-Both calls are `generic` cards of kind `read`: the list titles itself with the optional stage filter, the show call carries the card id as `rawInput`. Presenters are pure functions of arguments.
+Reads are `generic` cards of kind `read`; mutations are `generic` cards of kind `edit` carrying the salient arguments as `rawInput`. Presenters are pure functions of arguments.
 
 ## Model Experience
 
@@ -18,7 +20,7 @@ Both calls are `generic` cards of kind `read`: the list titles itself with the o
 
 #### What the model sees
 
-The generated [`devflow_list` and `devflow_show` schemas](../../../docs/tool-catalog.md#deepseek-aidsh-tool-devflow): two read-only tools whose descriptions carry the stage pipeline (`draft, designing, ready, developing, reviewing, testing, done` plus the `blocked` bypass) and result fields as declared output schemas.
+The generated [`devflow_*` schemas](../../../docs/tool-catalog.md#deepseek-aidsh-tool-devflow): two reads plus two revision-checked mutations whose descriptions carry the stage pipeline (`draft, designing, ready, developing, reviewing, testing, done` plus the `blocked` bypass), the optimistic-concurrency contract, and result fields as declared output schemas.
 
 #### Token effect
 
@@ -30,5 +32,6 @@ Prefix-stable while the plugin scope is unchanged; activation or disposal may in
 
 ## Known Limitations and Deferred Work
 
-- **No editor follow-along locations** — presenters are pure functions of call arguments and the card path is provider deployment state, so `presentCall` cannot name the card file; the result value carries `path` instead.
-- **Read-only tools** — `devflow_take`/`devflow_transition` arrive with the write-path slice.
+- **No editor follow-along locations** — presenters are pure functions of call arguments and the card path is provider deployment state, so `presentCall` cannot name the card file; the show result carries `path` instead.
+- **A taken lease is never heartbeated by the tool** — `devflow_take` claims but holds no background heartbeat, so lease-staleness policy (arriving with the stage-driver slice) will see a long-running take as stale.
+- **No artifact registration tool** — `devflow_attach_artifact` arrives with the gates slice.

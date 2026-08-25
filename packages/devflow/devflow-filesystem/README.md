@@ -6,7 +6,11 @@ Filesystem Service Provider for the [`ctx.devflow`](../devflow/README.md) seam. 
 
 ## Read behavior
 
-`list` scans `<root>/tasks` (a missing root lists empty; entries that are not card directories are skipped), `read` loads one card. Every load replays `journal.jsonl` through the Definition's fold: an invalid JSON line, a malformed entry, or a broken stream fails the read with an error naming the file and line — a card is never silently skipped. The `card.md` frontmatter requires `title`; its `stage`/`stageRevision` fields are projections, warned and overridden by the journal on drift. A card missing either required file fails loudly naming that file.
+`list` scans `<root>/tasks` (a missing root lists empty; entries that are not card directories are skipped), `read` loads one card. Every load replays `journal.jsonl` through the Definition's fold: an invalid JSON line, a malformed entry, or a broken stream fails the read with an error naming the file and line — a card is never silently skipped. The `card.md` frontmatter requires `title`; its `stage`/`stageRevision` fields are projections, warned and overridden by the journal on drift. A card missing its journal fails loudly; a lost `card.md` degrades to a warned journal-only view (the title is frontmatter-owned and irrecoverable) and is rematerialized by the next committed transition.
+
+## Write behavior
+
+`transition` serializes per card in-process, then runs revision CAS, edge legality, and the `devflow/transition` waterfall before appending the journal entry — the only commit point; a failed append fails the whole move with nothing published. After the commit the frontmatter projection is rewritten atomically (temp file + rename, preserving unrelated fields and the body; failure only warns) and `devflow/stage-changed` is emitted. `claim` creates `claim.json` with `O_EXCL`: a second claim resolves with the current holder, `heartbeat()` refreshes the liveness mark, and `release()` removes the file idempotently. Cross-process exclusivity relies on the lease, not on the journal append.
 
 ## Config
 
@@ -31,5 +35,6 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **Read-only provider** — transitions, journal appends, claim leases, and the atomic projection rewrite arrive with the write-path slice; until then the only writers are humans and external processes.
+- **Cross-process transition races are not CAS-protected** — the revision check and journal append are two filesystem operations without a file lock, so two *processes* moving the same unclaimed card can interleave; in-process movers are serialized, and the claim lease is the cross-process exclusivity mechanism.
+- **No lease-staleness takeover** — a crashed holder's `claim.json` stays until removed by hand; heartbeat-timeout takeover arrives with the stage-driver slice.
 - **No change watching** — reads are on-demand; the stage driver's wake-up watching arrives with the driver slice.

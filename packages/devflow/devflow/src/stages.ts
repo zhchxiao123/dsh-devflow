@@ -49,3 +49,32 @@ export function isCardLocation(value: unknown): value is CardLocation {
 export function DevflowCardId(value: string): DevflowCardId {
   return value as DevflowCardId
 }
+
+/** Forward and rework edges of the pipeline; `blocked` legality lives in {@link isLegalTransition}. */
+const FLOW: Readonly<Record<DevStage, readonly DevStage[]>> = {
+  draft: ['designing'],
+  designing: ['ready'],
+  ready: ['developing'],
+  developing: ['reviewing'],
+  reviewing: ['testing', 'developing'],
+  testing: ['done', 'developing'],
+  done: [],
+}
+
+/**
+ * Whether one stage move is a legal edge of the state machine.
+ *
+ * Main flow follows the pipeline order; `reviewing` and `testing` may rework
+ * to `developing`; any non-terminal location may enter `blocked`; a blocked
+ * card may only recover to the exact stage it interrupted.
+ * @param from - the card's current location.
+ * @param to - the requested target location.
+ * @param blockedFrom - the remembered origin stage while `from` is `blocked`.
+ * @returns `true` when the move is a legal edge.
+ */
+export function isLegalTransition(from: CardLocation, to: CardLocation, blockedFrom?: DevStage): boolean {
+  if (from === to) return false
+  if (from === 'blocked') return to === blockedFrom
+  if (to === 'blocked') return from !== 'done'
+  return FLOW[from].includes(to)
+}

@@ -25,7 +25,7 @@
 | `@deepseek-ai/dsh-tool-bash` | `bash` | `ctx.tools`、`ctx.shell`、`ctx.systemPrompt`、`ctx.shellEnv`、`ctx.jobs at call time for run_in_background` | `tool/call`、`tool/result` | - | bash 工具是 bash 执行器 seam 面向模型的消费方。使用 `run_in_background` 的运行会注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具（来自 `@deepseek-ai/dsh-tool-jobs`）收集／停止；禁用 `enableRunInBackground` 配置（默认为 true）后，该参数会被完全移除。 |
 | `@deepseek-ai/dsh-tool-pwsh` | `pwsh` | `ctx.tools`、`ctx.shell`、`ctx.systemPrompt`、`ctx.shellEnv`、`ctx.jobs at call time for run_in_background` | `tool/call`、`tool/result` | - | pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费方（由 `@deepseek-ai/dsh-pwsh-local` 等 PowerShell 执行器为 `ctx.shell` 提供后端）；除沙箱接口外，它逐项对应 bash 工具调用。使用 `run_in_background` 的运行会注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具收集／停止；托管的 `DSH_*` 环境来自 `@deepseek-ai/dsh-shell-env`。每次调用都在新进程中运行，不使用持久 PTY 会话。路径采用原生 `C:\...` 形式，变量采用 `$env:NAME`。 |
 | `@deepseek-ai/dsh-tool-cordis` | `cordis_define`、`cordis_inspect_list`、`cordis_inspect_query`、`cordis_inspect_self`、`cordis_run`、`cordis_stop`、`cordis_undefine` | `ctx.tools`、`ctx.dynamicCordisRunner` | `tool/call`、`tool/result`、`process-local dynamic package lifecycle` | - | 不在任何随产品发布的树中，需要显式选择启用；动态 Package 代码可以访问真实运行时，见 .agents/notes/implemented/feature/2026-07-08-self-referential-cordis-toolset.md。该工具集注入 `@deepseek-ai/dsh-cordis-host-runner` 提供的 `ctx.dynamicCordisRunner`，后者拥有定义注册表和 vm 沙箱；组合缺少它时这些工具不会激活。运行中的 Package 在停止、undefine 或 DSH 重启前可以注册**额外的**模型可见工具；发生这类工具集变化时，系统会记录完整且有变动的请求头。 |
-| `@deepseek-ai/dsh-tool-devflow` | `devflow_list`、`devflow_show` | `ctx.tools`、`ctx.devflow` | `tool/call`、`tool/result` | - | 尚不在任何随产品发布的树中（devflow bundle 随 PRD 的后续切片落地）。ctx.devflow 任务卡缝之上的两个只读工具；当前阶段永远来自 journal 回放，因此结构非法的 journal 会以指明文件与行号的工具错误浮出。 |
+| `@deepseek-ai/dsh-tool-devflow` | `devflow_list`、`devflow_show`、`devflow_take`、`devflow_transition` | `ctx.tools`、`ctx.devflow` | `tool/call`、`tool/result` | - | 尚不在任何随产品发布的树中（devflow bundle 随 PRD 的后续切片落地）。ctx.devflow 任务卡缝之上的四个工具：两个读取，加取租约与带 revision 校验的阶段移动。当前阶段永远来自 journal 回放，因此结构非法的 journal 会以指明文件与行号的工具错误浮出；每次已提交的 agent 移动也会记录进调用方 Session。 |
 | `@deepseek-ai/dsh-tool-bash-persistent` | `bash` | `ctx.tools`、`ctx.terminals`、`an owning Agent at execution time` | `tool/call`、`PTY shell state`、`tool/result` | - | 一个按所有者隔离的持久 bash 工具；部署组合提供 PTY 后端，并可覆盖面向模型的环境描述。 |
 | `@deepseek-ai/dsh-tool-pwsh-persistent` | `pwsh` | `ctx.tools`、`ctx.terminals`、`an owning Agent at execution time` | `tool/call`、`PTY shell state`、`tool/result` | - | 一个按所有者隔离的持久 pwsh 工具，持久 bash 工具的 Windows 对应物；部署组合提供 pwsh 方言的 PTY 后端，并可覆盖面向模型的环境描述。 |
 | `@deepseek-ai/dsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`、`ctx.fs` | `tool/call`、`fs/observed after view presence/absence, edit absence, or successful mutation`、`tool/result` | - | 基于文件系统 seam 的独立查看／创建／唯一字面量替换／按行插入工具；可与任何 shell 或终端接口组合。 |
@@ -559,7 +559,78 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
 
 来源：[`packages/devflow/tool-devflow/src/index.ts`](../packages/devflow/tool-devflow/src/index.ts)
 
-尚不在任何随产品发布的树中（devflow bundle 随 PRD 的后续切片落地）。ctx.devflow 任务卡缝之上的两个只读工具；当前阶段永远来自 journal 回放，因此结构非法的 journal 会以指明文件与行号的工具错误浮出。
+### `devflow_take`
+
+认领一张 ready 的 devflow 任务卡并开始开发：取得卡片的独占租约，然后把它从 ready 移到 developing。若卡片已被认领、不在 ready、或自你观察到的 `stageRevision` 之后已变化，则失败且无副作用。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "The card id, as listed by devflow_list."
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "description": "The stageRevision you last observed for this card."
+    }
+  },
+  "required": [
+    "id",
+    "expectedRevision"
+  ]
+}
+```
+
+来源：[`packages/devflow/tool-devflow/src/index.ts`](../packages/devflow/tool-devflow/src/index.ts)
+
+### `devflow_transition`
+
+把一张 devflow 任务卡移动到新阶段。传入你最近观察到的 `stageRevision`（来自 devflow_list 或 devflow_show）：若卡片此后已变化则移动被拒。拒绝会指明原因——过期的 revision、非法边或策略否决——且不会自动重试。向后打回卡片时请提供 `reason`。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "The card id, as listed by devflow_list."
+    },
+    "to": {
+      "type": "string",
+      "description": "Target stage; must be a legal edge from the card's current stage.",
+      "enum": [
+        "draft",
+        "designing",
+        "ready",
+        "developing",
+        "reviewing",
+        "testing",
+        "done",
+        "blocked"
+      ]
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "description": "The stageRevision you last observed for this card."
+    },
+    "reason": {
+      "type": "string",
+      "description": "Why the card moves; recorded in the card history."
+    }
+  },
+  "required": [
+    "id",
+    "to",
+    "expectedRevision"
+  ]
+}
+```
+
+来源：[`packages/devflow/tool-devflow/src/index.ts`](../packages/devflow/tool-devflow/src/index.ts)
+
+尚不在任何随产品发布的树中（devflow bundle 随 PRD 的后续切片落地）。ctx.devflow 任务卡缝之上的四个工具：两个读取，加取租约与带 revision 校验的阶段移动。当前阶段永远来自 journal 回放，因此结构非法的 journal 会以指明文件与行号的工具错误浮出；每次已提交的 agent 移动也会记录进调用方 Session。
 
 <a id="deepseek-aidsh-tool-bash-persistent"></a>
 

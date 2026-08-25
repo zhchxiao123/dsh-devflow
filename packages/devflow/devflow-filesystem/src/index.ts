@@ -4,17 +4,32 @@
  * body) plus an append-only `journal.jsonl`, the authoritative history. Reads
  * replay the journal through the Definition's fold; a structurally invalid
  * journal fails loudly with its file and line, and a drifted frontmatter
- * projection is warned and overridden, never adopted.
+ * projection is warned and overridden, never adopted. Transitions commit at
+ * the journal append after the revision, edge, and waterfall checks; the
+ * projection rewrite and `devflow/stage-changed` publish only afterwards.
  * @module @deepseek-ai/dsh-devflow-filesystem
  */
 
-import { readdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { appendFile, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { parse as parseYaml } from 'yaml'
-import DevflowStore, { decodeJournalEntry, DevflowCardId, foldJournal, isCardLocation } from '@deepseek-ai/dsh-devflow'
-import type { CardFilter, DevCard, DevflowJournalEntry, JournalFoldState } from '@deepseek-ai/dsh-devflow'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import DevflowStore, { decodeJournalEntry, DevflowCardId, foldJournal, isCardLocation, isLegalTransition } from '@deepseek-ai/dsh-devflow'
+import type {
+  CardFilter,
+  ClaimHandle,
+  ClaimResult,
+  DevActor,
+  DevCard,
+  DevflowJournalEntry,
+  DevStage,
+  JournalFoldState,
+  TransitionDecision,
+  TransitionRequest,
+  TransitionResult,
+  TransitionSpec,
+} from '@deepseek-ai/dsh-devflow'
 
 /** Filesystem provider configuration. */
 export interface Config {
@@ -33,18 +48,150 @@ const CARD_DIRECTORY = /^[0-9]+-[a-z0-9][a-z0-9-]*$/
 /**
  * Filesystem-backed `ctx.devflow` implementation (read side).
  *
- * Slice scope: `list`/`read` only; transitions arrive with the write-path
- * slice. Reads go through plain node filesystem calls — the devflow root is
- * workspace state the harness itself owns, like session persistence.
+ * File access goes through plain node filesystem calls — the devflow root is
+ * workspace state the harness itself owns, like session persistence. In-process
+ * transitions serialize per card; cross-process exclusivity is the claim
+ * lease's job.
  */
 export class FilesystemDevflowStore extends DevflowStore {
   static Config: z<Config> = Config
 
   private readonly root: string
+  private readonly cardChains = new Map<string, Promise<unknown>>()
 
   constructor(ctx: Context, config: Config) {
     super(ctx)
     this.root = resolve(config.root ?? '.devflow')
+  }
+
+  /**
+   * Stamp the commit timestamp onto a caller request.
+   * @param request - the caller's request.
+   * @returns the fully specified spec for {@link transition}.
+   */
+  resolve(request: TransitionRequest): TransitionSpec {
+    return { ...request, at: new Date().toISOString() }
+  }
+
+  /**
+   * Commit one stage move under the card's in-process serialization.
+   * @param spec - a resolved spec from {@link resolve}.
+   * @returns the outcome; domain rejections resolve with `ok: false`.
+   */
+  transition(spec: TransitionSpec): Promise<TransitionResult> {
+    return this.serialized(spec.id, () => this.commitTransition(spec))
+  }
+
+  /**
+   * Take the card's exclusive lease via `O_EXCL` creation of `claim.json`.
+   * @param id - the card to claim.
+   * @param owner - the prospective holder.
+   * @returns the live handle, or the current holder when the lease is taken.
+   */
+  async claim(id: DevflowCardId, owner: DevActor): Promise<ClaimResult> {
+    const claimPath = join(this.root, 'tasks', id, 'claim.json')
+    const now = new Date().toISOString()
+    const record = JSON.stringify({ owner, at: now, heartbeatAt: now }, null, 2) + '\n'
+    try {
+      await writeFile(claimPath, record, { flag: 'wx' })
+    } catch (error) {
+      if (!hasErrorCode(error, 'EEXIST')) throw error
+      const holder = await readClaimHolder(claimPath)
+      return { ok: false, holder, message: `devflow: card ${id} is already claimed by ${describeActor(holder)}` }
+    }
+    let released = false
+    const handle: ClaimHandle = {
+      id,
+      owner,
+      heartbeat: async () => {
+        if (released) throw new Error(`devflow: lease on card ${id} was released`)
+        const beat = JSON.stringify({ owner, at: now, heartbeatAt: new Date().toISOString() }, null, 2) + '\n'
+        await atomicReplace(claimPath, beat)
+      },
+      release: async () => {
+        if (released) return
+        released = true
+        await rm(claimPath, { force: true })
+      },
+    }
+    return { ok: true, handle }
+  }
+
+  private async commitTransition(spec: TransitionSpec): Promise<TransitionResult> {
+    const current = await this.loadCard(spec.id, { warnDrift: false })
+    if (spec.expectedRevision !== current.stageRevision) {
+      return {
+        ok: false,
+        code: 'revision-mismatch',
+        message: `devflow: card ${spec.id} is at revision ${current.stageRevision}, not the expected ${spec.expectedRevision}; re-read the card and retry`,
+      }
+    }
+    if (!isLegalTransition(current.stage, spec.to, current.blockedFrom)) {
+      return {
+        ok: false,
+        code: 'illegal-edge',
+        message: `devflow: card ${spec.id} cannot move from "${current.stage}" to "${spec.to}"`,
+      }
+    }
+    const decision = await this.ctx.waterfall(
+      'devflow/transition',
+      spec,
+      () => Promise.resolve<TransitionDecision>({ allowed: true }),
+    )
+    if (!decision.allowed) {
+      return { ok: false, code: 'vetoed', message: `devflow: transition of card ${spec.id} to "${spec.to}" was rejected: ${decision.reason}` }
+    }
+    const entry: DevflowJournalEntry = {
+      rev: current.stageRevision + 1,
+      at: spec.at,
+      type: 'transition',
+      from: current.stage,
+      to: spec.to,
+      by: spec.by,
+      ...spec.reason !== undefined ? { reason: spec.reason } : {},
+    }
+    // The journal append is the only commit point: a failed write fails the
+    // whole transition with no published state, and nothing after it can fail
+    // the committed move.
+    const journalPath = join(this.root, 'tasks', spec.id, 'journal.jsonl')
+    await appendFile(journalPath, JSON.stringify(entry) + '\n')
+    const from = current.stage
+    const card: DevCard = {
+      ...current,
+      stage: spec.to,
+      stageRevision: current.stageRevision + 1,
+    }
+    if (spec.to === 'blocked') {
+      // The departure check above matched the current location, so `from` is a stage.
+      card.blockedFrom = from as DevStage
+    } else {
+      delete card.blockedFrom
+    }
+    await this.rewriteProjection(card)
+    this.ctx.emit('devflow/stage-changed', card, from)
+    return { ok: true, card, from }
+  }
+
+  /** Rewrite the frontmatter projection from the committed value; failure only warns. */
+  private async rewriteProjection(card: DevCard): Promise<void> {
+    try {
+      let raw: string | undefined
+      try {
+        raw = await readFile(card.path, 'utf8')
+      } catch (error) {
+        if (!isAbsentPathError(error)) throw error
+      }
+      await atomicReplace(card.path, renderProjection(raw, card))
+    } catch (error) {
+      this.ctx.logger.warn(`devflow: failed to rewrite the projection for card ${card.id}: ${message(error)}; the journal remains authoritative`)
+    }
+  }
+
+  private serialized<T>(id: DevflowCardId, operation: () => Promise<T>): Promise<T> {
+    const previous = this.cardChains.get(id) ?? Promise.resolve()
+    const chained = previous.then(operation, operation)
+    this.cardChains.set(id, chained.catch(() => {}))
+    return chained
   }
 
   /**
@@ -81,13 +228,23 @@ export class FilesystemDevflowStore extends DevflowStore {
     return await this.loadCard(id)
   }
 
-  private async loadCard(id: DevflowCardId): Promise<DevCard> {
+  private async loadCard(id: DevflowCardId, options: { warnDrift?: boolean } = {}): Promise<DevCard> {
     const directory = join(this.root, 'tasks', id)
     const journalPath = join(directory, 'journal.jsonl')
     const state = foldJournalFile(journalPath, await readRequired(journalPath, `card ${id}`))
     const cardPath = join(directory, 'card.md')
-    const parsed = parseCardFile(cardPath, await readRequired(cardPath, `card ${id}`))
-    this.warnProjectionDrift(id, cardPath, parsed.frontmatter, state)
+    let parsed: ParsedCardFile
+    const rawCard = await readOptional(cardPath)
+    if (rawCard === undefined) {
+      // The card file is a projection: a lost one degrades to a journal-only
+      // view (the title is frontmatter-owned and irrecoverable) instead of
+      // hiding the card. The next committed transition rematerializes it.
+      this.ctx.logger.warn(`devflow: card ${id} lost its projection file ${cardPath}; serving the journal-only view`)
+      parsed = { title: id, frontmatter: {}, body: '' }
+    } else {
+      parsed = parseCardFile(cardPath, rawCard)
+    }
+    if (options.warnDrift !== false) this.warnProjectionDrift(id, cardPath, parsed.frontmatter, state)
     return {
       id,
       title: parsed.title,
@@ -204,6 +361,61 @@ function splitFrontmatter(raw: string): { yaml: string; body: string } | undefin
   return undefined
 }
 
+/**
+ * Rewrite the card file's frontmatter projection from a committed card value,
+ * preserving the Markdown body and unrelated frontmatter fields. A lost card
+ * file (`raw` undefined) is rebuilt from the committed value alone.
+ * @param raw - the current card file text, or `undefined` when the file is lost.
+ * @param card - the committed read value to project.
+ * @returns the replacement card file text.
+ */
+export function renderProjection(raw: string | undefined, card: DevCard): string {
+  const parsed = raw === undefined ? undefined : splitFrontmatter(raw)
+  if (raw !== undefined && parsed === undefined) {
+    throw new Error(`${card.path}: card file must start with a YAML frontmatter block`)
+  }
+  const data = parsed === undefined
+    ? { title: card.title }
+    : parseYaml(parsed.yaml) as Record<string, unknown>
+  data.stage = card.stage
+  data.stageRevision = card.stageRevision
+  if (card.blockedFrom !== undefined) data.blockedFrom = card.blockedFrom
+  else delete data.blockedFrom
+  return `---\n${stringifyYaml(data)}---\n${parsed?.body ?? `\n${card.body}\n`}`
+}
+
+async function atomicReplace(path: string, content: string): Promise<void> {
+  const temp = join(dirname(path), `.${process.pid}.tmp`)
+  await writeFile(temp, content)
+  await rename(temp, path)
+}
+
+async function readClaimHolder(path: string): Promise<DevActor> {
+  const raw = await readFile(path, 'utf8')
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch (error) {
+    throw new Error(`${path}: invalid claim file: ${message(error)}`)
+  }
+  const owner = (value as { owner?: unknown } | null)?.owner as Record<string, unknown> | undefined
+  if (owner === undefined || (owner.kind !== 'human' && owner.kind !== 'agent' && owner.kind !== 'command')) {
+    throw new Error(`${path}: claim file carries no valid "owner"`)
+  }
+  return owner as DevActor
+}
+
+function describeActor(actor: DevActor): string {
+  switch (actor.kind) {
+    case 'human':
+      return actor.name === undefined ? 'a human' : `human ${actor.name}`
+    case 'agent':
+      return actor.session === undefined ? 'an agent' : `agent session ${actor.session}`
+    case 'command':
+      return actor.name === undefined ? 'a command' : `command ${actor.name}`
+  }
+}
+
 async function readRequired(path: string, owner: string): Promise<string> {
   try {
     return await readFile(path, 'utf8')
@@ -215,9 +427,21 @@ async function readRequired(path: string, owner: string): Promise<string> {
   }
 }
 
+async function readOptional(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    if (isAbsentPathError(error)) return undefined
+    throw error
+  }
+}
+
 function isAbsentPathError(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error
-    && (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+  return hasErrorCode(error, 'ENOENT') || hasErrorCode(error, 'ENOTDIR')
+}
+
+function hasErrorCode(error: unknown, code: string): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 
 function message(error: unknown): string {

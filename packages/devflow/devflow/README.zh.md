@@ -6,18 +6,30 @@
 
 ## 服务
 
-`DevflowStore` 是注册在 `ctx.devflow` 上的抽象 Cordis `Service`（每个 context 只允许一个实现；重复注册抛错）。读侧：
+`DevflowStore` 是注册在 `ctx.devflow` 上的抽象 Cordis `Service`（每个 context 只允许一个实现；重复注册抛错）。
 
 | 方法 | 行为 |
 |---|---|
 | `list(filter?)` | 按 id 排序的卡片；`filter.stage` 收窄到一个当前位置。 |
 | `read(id)` | 一张带 journal 推导状态的卡片；卡片缺失抛错。 |
+| `resolve(request)` | 显式默认值补全：把调用方的 `TransitionRequest` 变成完全确定的 `TransitionSpec`。 |
+| `transition(spec)` | 提交一次移动：revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加（唯一提交点）→ 投影重写 → `devflow/stage-changed`。领域拒绝以稳定 code（`revision-mismatch`、`illegal-edge`、`vetoed`）解析为 `ok: false`；仅基础设施故障才 reject。 |
+| `claim(id, owner)` | 取得卡片的独占租约；租约已被持有时解析出当前持有者。 |
 
-当前状态永远来自 journal 回放；卡片文件的 frontmatter 是可重建的投影。实现必须在 journal 结构非法时读取即失败（指明文件与行号），在投影漂移时告警并覆盖，绝不采纳投影。
+当前状态永远来自 journal 回放；卡片文件的 frontmatter 是可重建的投影。实现必须在 journal 结构非法时读取即失败（指明文件与行号），在投影漂移时告警并覆盖，且只在 journal 提交之后发布状态与通知。合法边（`isLegalTransition`）：流水线顺序、`reviewing`/`testing` 打回 `developing`、任意非终态进入 `blocked`、且只能恢复到被打断的那个阶段。
 
 ## 阶段与 journal
 
 `DevStage` 是闭合联合 `draft | designing | ready | developing | reviewing | testing | done`；`blocked` 是记住被打断阶段的旁路位置（`CardLocation = DevStage | 'blocked'`）。journal 条目联合为 `created | transition | artifact`，由 `decodeJournalEntry`（持久化边界校验器）解码、`foldJournal` 折叠，后者强制：revision 从 1 连续、`created` 必须且只能是首条、transition 必须从当前位置出发、blocked 恢复必须回到被记住的阶段。
+
+## 事件
+
+| 事件 | 模式 | 含义 |
+|---|---|---|
+| `devflow/transition` | `waterfall` | 提交前的单决策管线；拥有决策的策略监听器不调 `next()` 直接返回 `{ allowed: false, reason }`。 |
+| `devflow/stage-changed` | `emit` | 一次已提交的流转后，卡片落在新位置。 |
+
+不变量伴生插件校验 emit 流：每张卡的 `stageRevision` 严格递增，且每次通知都报告真实移动。
 
 ## Model Experience
 
@@ -29,4 +41,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **只读表面** — 仅 `list`/`read`；`transition`、租约、`devflow/*` 事件与流转 waterfall 随写路径切片到来，消费者暂时无法经此缝移动卡片。
+- **门禁策略尚未随附** — 在 gates 切片落地前，`devflow/transition` waterfall 直通，任何边都不强制命令门禁或人工审批。
+- **无租约过期契约** — `claim` 独占但缝未定义心跳超时接管；过期租约恢复随阶段驱动切片到来。

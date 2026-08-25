@@ -2,15 +2,17 @@
 
 [English](README.md) | 中文
 
-模型侧的 devflow 读工具：**`devflow_list`** 概览工作区任务看板，**`devflow_show`** 读取单张卡片。二者都是 [`ctx.devflow`](../devflow/README.zh.md) 之上的薄 Consumer；journal 回放、漂移处理与 fail-loud 语义都在缝后面，因此结构非法的 journal 会以指明文件与行号的工具错误浮出。
+模型侧的 devflow 工具：**`devflow_list`** 概览工作区任务看板，**`devflow_show`** 读取单张卡片，**`devflow_take`** 认领 ready 卡进入开发，**`devflow_transition`** 提交一次阶段移动。全部是 [`ctx.devflow`](../devflow/README.zh.md) 之上的薄 Consumer；journal 回放、边合法性与拒绝语义都在缝后面，因此结构非法的 journal 会以指明文件与行号的工具错误浮出。
 
 ## 契约
 
-`devflow_list({ stage? })` 返回 `{ cards }`——每张卡的 id、标题、当前阶段与 `stageRevision`，按 id 排序；`stage` 收窄到一个位置（流水线阶段或 `blocked`）。`devflow_show({ id })` 返回卡片标题、阶段、`stageRevision`、可选的 `blockedFrom`、卡片文件路径、已登记产物与完整 Markdown 正文。两个工具都不做任何修改；流转工具随写路径切片单独到来。
+`devflow_list({ stage? })` 返回 `{ cards }`——每张卡的 id、标题、当前阶段与 `stageRevision`，按 id 排序；`stage` 收窄到一个位置（流水线阶段或 `blocked`）。`devflow_show({ id })` 返回卡片标题、阶段、`stageRevision`、可选的 `blockedFrom`、卡片文件路径、已登记产物与完整 Markdown 正文。
+
+变更类工具要求归属的 agent 会话（非 agent 调用者在产生任何副作用前被拒绝）。`devflow_transition({ id, to, expectedRevision, reason? })` 解析并提交一次移动；过期的 revision、非法边或策略否决以携带缝的稳定消息的工具错误返回。`devflow_take({ id, expectedRevision })` 取得卡片独占租约并将其从 `ready -> developing`；移动失败会在拒绝到达模型前释放租约，因此失败的 take 无副作用。每次已提交的移动向调用 agent 的 Session 追加一条 `devflow/transition` 事件（`.devflow` journal 仍是权威；该事件是会话侧痕迹）。
 
 ## 渲染意图
 
-两个调用都是 `read` 类的 `generic` 卡：list 的标题带上可选的阶段过滤，show 以卡片 id 作为 `rawInput`。呈现器是参数的纯函数。
+读取是 `read` 类的 `generic` 卡；变更是 `edit` 类的 `generic` 卡，以关键参数作为 `rawInput`。呈现器是参数的纯函数。
 
 ## Model Experience
 
@@ -18,7 +20,7 @@
 
 #### What the model sees
 
-生成的 [`devflow_list` 与 `devflow_show` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-devflow)：两个只读工具，描述携带阶段流水线（`draft, designing, ready, developing, reviewing, testing, done` 加 `blocked` 旁路），结果字段以声明的输出 schema 表达。
+生成的 [`devflow_*` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-devflow)：两个读取加两个带 revision 校验的变更，描述携带阶段流水线（`draft, designing, ready, developing, reviewing, testing, done` 加 `blocked` 旁路）、乐观并发契约与声明的输出 schema。
 
 #### Token effect
 
@@ -30,5 +32,6 @@
 
 ## Known Limitations and Deferred Work
 
-- **无编辑器跟随定位** — 呈现器是调用参数的纯函数，而卡片路径是 Provider 的部署状态，所以 `presentCall` 无法指名卡片文件；结果值以 `path` 字段代替。
-- **只读工具** — `devflow_take`/`devflow_transition` 随写路径切片到来。
+- **无编辑器跟随定位** — 呈现器是调用参数的纯函数，而卡片路径是 Provider 的部署状态，所以 `presentCall` 无法指名卡片文件；show 的结果值以 `path` 字段代替。
+- **工具不为已取租约心跳** — `devflow_take` 只认领不做后台心跳，租约过期策略（随阶段驱动切片到来）会把长时间的 take 视为过期。
+- **无产物登记工具** — `devflow_attach_artifact` 随门禁切片到来。

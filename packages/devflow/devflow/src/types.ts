@@ -90,3 +90,54 @@ export interface CardFilter {
   /** Only cards currently at this location. */
   stage?: CardLocation
 }
+
+/** Caller view of one intended stage move; `resolve` turns it into a {@link TransitionSpec}. */
+export interface TransitionRequest {
+  id: DevflowCardId
+  /** Target location; legality is checked against the card's current location. */
+  to: CardLocation
+  /** Optimistic-concurrency token: the `stageRevision` the caller last observed. */
+  expectedRevision: number
+  /** Who requests the move; recorded in the journal on commit. */
+  by: DevActor
+  /** Move rationale; recorded in the journal when present. */
+  reason?: string
+}
+
+/** Fully specified transition input produced by `resolve`, never a raw request. */
+export interface TransitionSpec extends TransitionRequest {
+  /** Commit timestamp stamped at resolution. */
+  at: string
+}
+
+/** Decision value of the `devflow/transition` waterfall; not calling `next()` vetoes. */
+export type TransitionDecision =
+  | { allowed: true }
+  | { allowed: false; reason: string }
+
+/** Stable rejection codes of {@link TransitionResult}; the discriminant is `code`. */
+export type TransitionRejectionCode = 'revision-mismatch' | 'illegal-edge' | 'vetoed'
+
+/**
+ * Transition outcome. Domain rejections resolve with `ok: false` and a stable
+ * code; only infrastructure failures (unwritable journal, unreadable card)
+ * reject the promise.
+ */
+export type TransitionResult =
+  | { ok: true; card: DevCard; from: CardLocation }
+  | { ok: false; code: TransitionRejectionCode; message: string }
+
+/** Claim outcome; a held lease resolves with the current holder instead of rejecting. */
+export type ClaimResult =
+  | { ok: true; handle: ClaimHandle }
+  | { ok: false; holder: DevActor; message: string }
+
+/** Live lease on one card, exclusive until released. */
+export interface ClaimHandle {
+  id: DevflowCardId
+  owner: DevActor
+  /** Refresh the lease's liveness mark. */
+  heartbeat(): Promise<void>
+  /** Release the lease; releasing twice is a no-op. */
+  release(): Promise<void>
+}
