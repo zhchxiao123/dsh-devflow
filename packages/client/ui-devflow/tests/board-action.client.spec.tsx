@@ -86,6 +86,32 @@ describe('DevflowBoardAction', () => {
     expect(screen.getByRole('button', { name: '1 张研发卡进行中' })).toBeTruthy()
   })
 
+  it('summarizes totals in the footer and collapses through the panel header button', () => {
+    renderBoard([
+      card({ id: '0001-a', stage: 'developing' }),
+      card({ id: '0002-b', stage: 'done' }),
+    ])
+    const trigger = screen.getByRole('button', { name: '1 张研发卡进行中' })
+    fireEvent.click(trigger)
+    expect(screen.getByText('2 张卡片 · 1 张已完成')).toBeTruthy()
+    // The progress bar mirrors the seam's seven-stage pipeline; a drifted
+    // mirror changes this count.
+    const board = screen.getByRole('list', { name: '研发流程看板' })
+    expect(board.querySelector('li')?.querySelectorAll('i')).toHaveLength(7)
+    fireEvent.click(screen.getByRole('button', { name: '收起看板' }))
+    expect(screen.queryByRole('list', { name: '研发流程看板' })).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('renders an empty warning progress run for a blocked card whose journal lost its origin stage', () => {
+    // Malformed durable input: fold guarantees blockedFrom for blocked cards,
+    // but the component renders whatever one fetch delivered.
+    renderBoard([card({ id: '0001-lost', stage: 'blocked' })])
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+    const row = screen.getByRole('list', { name: '研发流程看板' }).querySelector('li')
+    expect(row?.querySelectorAll('i[data-tone]')).toHaveLength(0)
+  })
+
   it('labels an all-done board idle and closes on Escape', () => {
     renderBoard([card({ id: '0001-a', stage: 'done' })])
     const trigger = screen.getByRole('button', { name: '研发看板' })

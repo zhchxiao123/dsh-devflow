@@ -79,6 +79,7 @@
       "@deepseek-ai/dsh-workflow/types": ["./packages/workflow/workflow/src/types.ts"],
       "@deepseek-ai/dsh-tool-workflow/types": ["./packages/workflow/tool-workflow/src/types.ts"],
       "@deepseek-ai/dsh-devflow/types": ["./packages/devflow/devflow/src/types.ts"],
+      "@deepseek-ai/dsh-devflow/client": ["./packages/devflow/devflow/src/client.ts"],
       "@deepseek-ai/dsh-tool-devflow/types": ["./packages/devflow/tool-devflow/src/types.ts"],
       "@deepseek-ai/dsh-llm/message": ["./packages/llm/llm/src/message.ts"],
       "@deepseek-ai/dsh-commands/brand": ["./packages/interaction/commands/src/brand.ts"],
