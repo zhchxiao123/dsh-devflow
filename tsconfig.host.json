@@ -181,6 +181,7 @@
     { "path": "./packages/devflow/devflow" },
     { "path": "./packages/devflow/devflow-filesystem" },
     { "path": "./packages/devflow/devflow-gates" },
+    { "path": "./packages/devflow/devflow-fs-guard" },
     { "path": "./packages/devflow/devflow-driver" },
     { "path": "./packages/devflow/command-devflow" },
     { "path": "./packages/devflow/tool-devflow" },

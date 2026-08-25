@@ -1,6 +1,7 @@
 ---
 title: 'devflow journal 沙箱只读:文件策略剔除 .devflow/** 写权限 + 执行器面拒绝测试'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-26
 prd: .agents/prd/2026-08-26-devflow-workspace-binding-and-chat-creation.md
 ---
@@ -24,3 +25,9 @@ PRD:`.agents/prd/2026-08-26-devflow-workspace-binding-and-chat-creation.md`
 ## Blocked by
 
 None - can start immediately(独立于 008/009)
+
+## Resolution
+
+Shipped on branch worktree-devflow-prd as the new policy plugin `@deepseek-ai/dsh-devflow-fs-guard`: it registers deny listeners on the existing `fs/write-intent`/`fs/edit-intent` waterfalls the file tools dispatch before every mutation (the fs-observation-policy slot), throwing the structured `FS_SANDBOX_DENIED` with a message that points the model at devflow_transition/devflow_create when a target path contains a protected directory segment. Protected names are deployment config (`directories`, default `['.devflow']`; empty or ill-formed lists fail the load), delivered beside the gate configuration in the profile — no hardcoded path rules in any devflow plugin. Reads pass through. The devflow store writes host-side with plain node fs, so the transition executor stays the only write path and keeps working unchanged under the active policy.
+
+Verified by the package's real-Loader composition suite: forged journal append and projection edit through the `write`/`edit` tools are denied in the executor with the journal byte-identical afterwards, ordinary workspace code stays writable, and the same session's devflow_transition and devflow_create succeed under the same active policy; custom `directories` override honored (default name then unprotected); load failures for empty/ill-formed lists; direct-load default coverage. Per-file coverage 100%, typecheck, lint, doc-sync (config catalog + event matrix + subsystem prose bilingually), and hygiene green except the pre-existing vendor-rescope drift (knip-logger-console / vendoring-cookbook-zh), which predates this branch's changes. Deferred (recorded in the README and Agent Note): carving the protected directories out of the shared sandbox `writableRoots` so the fence also covers bash.

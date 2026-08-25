@@ -622,6 +622,24 @@ export interface Config {
 
 来源：[`packages/devflow/devflow-filesystem/src/index.ts:41`](../packages/devflow/devflow-filesystem/src/index.ts)
 
+<a id="deepseek-aidsh-devflow-fs-guard"></a>
+
+## `@deepseek-ai/dsh-devflow-fs-guard`
+
+```ts config-catalog
+/** Guard configuration. */
+export interface Config {
+  /**
+   * Directory names whose subtrees the file tools must not mutate, matched
+   * against every path segment of a mutation target. Bare names only — a
+   * separator or dot-segment fails the load.
+   */
+  directories?: string[]
+}
+```
+
+来源：[`packages/devflow/devflow-fs-guard/src/index.ts:27`](../packages/devflow/devflow-fs-guard/src/index.ts)
+
 <a id="deepseek-aidsh-devflow-gates"></a>
 
 ## `@deepseek-ai/dsh-devflow-gates`

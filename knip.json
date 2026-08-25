@@ -336,6 +336,11 @@
         "tests/**/*.ts"
       ]
     },
+    "packages/devflow/devflow": {
+      "ignoreDependencies": [
+        "zod"
+      ]
+    },
     "packages/goal/goal": {
       "entry": [
         "tests/**/*.spec.ts",
