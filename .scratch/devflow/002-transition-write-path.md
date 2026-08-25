@@ -1,6 +1,7 @@
 ---
 title: 'devflow 流转写路径：transition 管线 + 租约 + take/transition 工具 + session 事件'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-25
 prd: .agents/prd/2026-08-25-devflow-file-based-dev-state.md
 ---
@@ -34,3 +35,10 @@ PRD：`.agents/prd/2026-08-25-devflow-file-based-dev-state.md`
 ## Blocked by
 
 - `.scratch/devflow/001-read-path-tracer.md`
+
+## Resolution
+
+Shipped in commit 8f7b3c691d (branch worktree-devflow-prd). All acceptance criteria met, with two recorded adaptations:
+- Deleting the projection file no longer fails the read (adjusting the slice-001 behavior with its tests): a lost card.md degrades to a warned journal-only view — the title is frontmatter-owned and irrecoverable — and the next committed transition rematerializes the file. Journal-state rebuild is exact.
+- The TS/Python SDK expected outputs did not change: following the tool-workflow precedent, a log-only SessionEventMap member added by a tool package touches neither SDK's expected transcripts; known-event-types and the persistence catalog were regenerated instead.
+Verified: 64 package tests (state machine edges, CAS races, waterfall veto, commit-point failure isolation, lease exclusivity, REAL Loader composition with session-event assertions), per-file coverage thresholds, scoped typecheck/lint, and the touched doc-sync gates (tool/persistence/cordis catalogs, doc graphs, module graph, pairing, budgets).
