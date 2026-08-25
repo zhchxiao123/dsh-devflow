@@ -1,6 +1,7 @@
 ---
 title: 'devflow 人工审批 interaction 化 + headless blocked 降级'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-25
 prd: .agents/prd/2026-08-25-devflow-file-based-dev-state.md
 ---
@@ -25,3 +26,11 @@ PRD：`.agents/prd/2026-08-25-devflow-file-based-dev-state.md`
 ## Blocked by
 
 - `.scratch/devflow/003-command-gates-and-rework.md`
+
+## Resolution
+
+Shipped in commit a4bfe20fa6 (branch worktree-devflow-prd). All acceptance criteria met, with two recorded adaptations:
+- The approval seam (`ctx.approval`) is agent-scoped and fail-closed, so "the request hangs" in headless resolves as an immediate `unavailable` (or an unreachable responder), after which the gates plugin vetoes the move and parks the card `blocked` with reason `awaiting human approval for <edge>` — the process exits cleanly with no pending work, matching the AC's intent.
+- The journal's human signature is `gate.approvedBy` on the transition entry (the PRD's `gate` field), carried from the waterfall decision (`TransitionDecision.approvedBy`) rather than replacing the initiating `by` actor, so both the initiator and the approver stay auditable.
+CI-exemption configuration (skipping approvals wholesale) remains out of scope per the PRD.
+Verified: 92 package tests (approved/rejected/cancelled/unavailable matrix, command-before-approval ordering, blocked parking with recovery, downstream-veto passthrough, parking-failure warnings, plus REAL Loader headless composition parking a card blocked), per-file coverage thresholds, scoped typecheck/lint, and the touched doc-sync gates.
