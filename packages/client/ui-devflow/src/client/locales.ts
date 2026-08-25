@@ -1,0 +1,43 @@
+/** `devflow` namespace dictionaries. */
+
+/** Dictionary namespace owned by this plugin. */
+export const NS = 'devflow'
+
+/** Simplified Chinese dictionary (the key-set source of truth). */
+export const zh = {
+  'pill.active.one': '{count} 张研发卡进行中',
+  'pill.active.other': '{count} 张研发卡进行中',
+  'pill.idle': '研发看板',
+  'board.aria': '研发流程看板',
+  'stage.draft': '需求草稿',
+  'stage.designing': '方案设计',
+  'stage.ready': '待开发',
+  'stage.developing': '开发中',
+  'stage.reviewing': '评审',
+  'stage.testing': '验证',
+  'stage.done': '已完成',
+  'stage.blocked': '受阻',
+  'row.revision': 'rev {revision}',
+  'row.blockedFrom': '来自 {stage}',
+} as const
+
+/** Locale key set of the `devflow` namespace. */
+export type DevflowKey = keyof typeof zh
+
+/** English dictionary, key-identical to the Chinese source of truth. */
+export const en: Record<DevflowKey, string> = {
+  'pill.active.one': '{count} devflow card in progress',
+  'pill.active.other': '{count} devflow cards in progress',
+  'pill.idle': 'Devflow board',
+  'board.aria': 'Devflow board',
+  'stage.draft': 'draft',
+  'stage.designing': 'designing',
+  'stage.ready': 'ready',
+  'stage.developing': 'developing',
+  'stage.reviewing': 'reviewing',
+  'stage.testing': 'testing',
+  'stage.done': 'done',
+  'stage.blocked': 'blocked',
+  'row.revision': 'rev {revision}',
+  'row.blockedFrom': 'from {stage}',
+}

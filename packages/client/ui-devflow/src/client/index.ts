@@ -1,0 +1,66 @@
+/**
+ * Devflow board plugin, browser half: contributes one session-header action
+ * that renders the workspace task board read-only. The board arrives through
+ * the Remote `devflow` namespace — one fetch at activation and one per
+ * forwarded `devflow/stage-changed` event — and lands in a declared store, so
+ * the pill and the open panel always show one fetch's cards. The plugin issues
+ * no mutations: card moves belong to the model tools and the `/devflow`
+ * intervention plane.
+ */
+import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import { DevflowBoardAction } from './DevflowBoardAction.tsx'
+import type { DevflowBoardInjected } from './DevflowBoardAction.tsx'
+import { createBoardSource } from './board.ts'
+import { en, NS, zh, type DevflowKey } from './locales.ts'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
+// Type-only: pulls the ctx.remote merge and the forwarded-event key face.
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
+// Type-only: pulls the generated devflow Remote namespace declaration.
+import type {} from '@deepseek-ai/dsh-devflow/remote'
+
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    /** Devflow board copy. */
+    'devflow': DevflowKey
+  }
+}
+
+export type { DevflowBoardActionProps, DevflowBoardInjected } from './DevflowBoardAction.tsx'
+export { createBoardSource } from './board.ts'
+export type { DevflowBoardSnapshot, DevflowBoardSource } from './board.ts'
+
+/** Required services for locale registration, the Remote fetch, and the header-slot contribution. */
+export const inject = ['sessions', 'slots', 'locale', 'remote']
+
+/**
+ * Client plugin body: register the dictionaries, wire the board fetches, and
+ * contribute the header action.
+ * @param ctx - client root context.
+ */
+export function apply(ctx: ClientContext): void {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-devflow: dictionaries')
+  const board = createBoardSource()
+  const refresh = async (): Promise<void> => {
+    try {
+      const result = await ctx.remote.devflow.list()
+      board.set({ cards: result.ok ? result.value : undefined })
+    } catch {
+      // A composition without the Host devflow service (or a transient wire
+      // failure) simply shows no board; the next stage-changed retries.
+      board.set({ cards: undefined })
+    }
+  }
+  ctx.effect(() => ctx.remote.$on('devflow/stage-changed', () => { void refresh() }), 'ui-devflow: board refresh')
+  void refresh()
+  ctx.slots.inject(
+    'conversation.session.header.actions',
+    () => ctx.slots.register({
+      name: 'conversation.session.header.actions',
+      id: 'devflow-board',
+      // After the background-job list: workspace flow reads after process work.
+      order: 30,
+      locale: NS,
+      inject: (): DevflowBoardInjected => ({ hooks: { devflowBoard: board } }),
+    }, DevflowBoardAction),
+  )
+}
