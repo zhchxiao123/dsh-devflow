@@ -9,6 +9,9 @@ import type {
   ArtifactResult,
   CardFilter,
   ClaimResult,
+  CreateRequest,
+  CreateResult,
+  CreateSpec,
   DevActor,
   DevCard,
   DevflowJournalEntry,
@@ -120,6 +123,14 @@ class StubStore extends DevflowStore {
 
   resolve(request: TransitionRequest): TransitionSpec {
     return { ...request, at: 'stub' }
+  }
+
+  resolveCreate(request: CreateRequest): CreateSpec {
+    return { ...request, slug: request.slug ?? 'card', at: 'stub' }
+  }
+
+  create(spec: CreateSpec): Promise<CreateResult> {
+    return Promise.resolve({ ok: false, code: 'exists', message: `stub store cannot create "${spec.slug}"` })
   }
 
   transition(spec: TransitionSpec): Promise<TransitionResult> {

@@ -18,6 +18,12 @@ export interface DevflowTransitionData {
   readonly reason?: string
 }
 
+/** One committed agent-initiated card creation. */
+export interface DevflowCreatedData {
+  readonly id: DevflowCardId
+  readonly title: string
+}
+
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /**
@@ -25,5 +31,10 @@ declare module '@deepseek-ai/dsh-session/types' {
      * @param data - card identity, the move, and the post-move revision.
      */
     'devflow/transition': DevflowTransitionData
+    /**
+     * Records one committed agent-initiated devflow card creation.
+     * @param data - the created card's identity and title.
+     */
+    'devflow/created': DevflowCreatedData
   }
 }

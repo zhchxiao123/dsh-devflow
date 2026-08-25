@@ -15,6 +15,9 @@ import type {
   CardFilter,
   ClaimOptions,
   ClaimResult,
+  CreateRequest,
+  CreateResult,
+  CreateSpec,
   DevActor,
   DevCard,
   DevflowCardId,
@@ -65,6 +68,24 @@ export abstract class DevflowStore extends TypertRemoteService {
    * @returns the card with journal-derived current state.
    */
   abstract read(id: DevflowCardId): Promise<DevCard>
+
+  /**
+   * Apply implementation-owned defaults to a creation request: the slug when
+   * omitted and the creation timestamp.
+   * @param request - the caller's request.
+   * @returns the fully specified spec to hand to {@link create}.
+   */
+  abstract resolveCreate(request: CreateRequest): CreateSpec
+
+  /**
+   * Create one card in the active set: sequence-number allocation, the
+   * exclusive card-directory creation, the journal's first `created` entry
+   * (the only commit point), the projection write, then `devflow/card-created`.
+   * Sequence numbers continue past archived cards, so an id is never reissued.
+   * @param spec - a resolved spec from {@link resolveCreate}, never a raw request.
+   * @returns the outcome; domain rejections resolve with `ok: false`.
+   */
+  abstract create(spec: CreateSpec): Promise<CreateResult>
 
   /**
    * Apply implementation-owned defaults to a transition request.

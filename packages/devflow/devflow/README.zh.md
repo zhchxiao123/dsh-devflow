@@ -12,6 +12,8 @@
 |---|---|
 | `list(filter?)` | 按 id 排序的卡片；`filter.stage` 收窄到一个当前位置。 |
 | `read(id)` | 一张带 journal 推导状态的卡片；卡片缺失抛错。 |
+| `resolveCreate(request)` | 显式默认值补全：把调用方的 `CreateRequest`（标题、Markdown 正文、可选 slug、actor）变成完全确定的 `CreateSpec`——slug 省略时由标题推导，并盖上创建时间戳。 |
+| `create(spec)` | 创建一张卡：顺序号分配（越过归档卡续排，id 永不复用）→ 独占目录创建 → journal 首条 `created`（唯一提交点）→ 投影写入 → `devflow/card-created`。领域拒绝以稳定 code（`empty-title`、`invalid-slug`、`exists`）解析为 `ok: false`；仅基础设施故障才 reject。 |
 | `resolve(request)` | 显式默认值补全：把调用方的 `TransitionRequest` 变成完全确定的 `TransitionSpec`。 |
 | `transition(spec)` | 提交一次移动：revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加（唯一提交点）→ 投影重写 → `devflow/stage-changed`。领域拒绝以稳定 code（`revision-mismatch`、`illegal-edge`、`reason-required`、`vetoed`）解析为 `ok: false`；仅基础设施故障才 reject。 |
 | `claim(id, owner, options?)` | 取得卡片的独占租约；租约已被持有时解析出当前持有者——除非 `options.staleAfterMs` 判定其心跳已过期，此时接管租约并以 `claim-expired` 条目入 journal。 |
@@ -29,9 +31,10 @@
 | 事件 | 模式 | 含义 |
 |---|---|---|
 | `devflow/transition` | `waterfall` | 提交前的单决策管线，以完整 `TransitionAttempt`（spec 加出发位置）分发；拥有决策的策略监听器不调 `next()` 直接返回 `{ allowed: false, reason }`。[`dsh-devflow-gates`](../devflow-gates/README.zh.md) 在此运行命令策略。 |
+| `devflow/card-created` | `emit` | 一张新卡进入活跃集合：其 journal 提交了首条 `created`。 |
 | `devflow/stage-changed` | `emit` | 一次已提交的流转后，卡片落在新位置。 |
 
-不变量伴生插件校验 emit 流：每张卡的 `stageRevision` 严格递增，且每次通知都报告真实移动。
+不变量伴生插件校验 emit 流：`card-created` 只宣告从未见过的 id、处于 draft 且 revision 为 1 的新卡；每张卡的 `stage-changed` revision 严格递增，且每次通知都报告真实移动。
 
 ## Model Experience
 
@@ -43,5 +46,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **没有建卡操作** — 能力缝从一张已存在的卡开始；卡片文件及其 journal 由人或外部工具按 Provider 的磁盘格式创建。
 - **档案只写不读** — `archiveDone` 把 done 卡移出活跃集合；没有缝操作能列出或恢复归档卡。
+- **创建后无卡片编辑** — `create` 一次性固定标题与正文；改动卡片内容仍是按 Provider 磁盘格式直接编辑其 `card.md`。

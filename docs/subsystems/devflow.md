@@ -130,7 +130,7 @@ interface CardFilter {
 
 ## Service behavior
 
-The abstract [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition specifies journal-authoritative `list`/`read` with fail-loud invalid journals and warn-and-override projection drift, the explicit `resolve` request/spec split, the `transition` pipeline (revision CAS → edge legality → the `devflow/transition` waterfall → journal append as the only commit point → projection rewrite → `devflow/stage-changed`), and the exclusive `claim` lease. [`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) is the file Service Provider; [`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.md) is the model-facing Consumer and [`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.md) the gate policy on the waterfall — command gates plus one-shot human approvals over the interaction plane, with unreachable-responder moves parked `blocked` for a human. [`dsh-devflow-driver`](../../packages/devflow/devflow-driver/README.md) claims stage work on `devflow/stage-changed` and drives it through subagent executors; [`dsh-command-devflow`](../../packages/devflow/command-devflow/README.md) is the deterministic `/devflow` intervention plane — board and card views, moves through the same executor (gates still decide), forced lease takeover, and `archiveDone` archiving; the Web session header renders the board read-only over the Remote `devflow` namespace ([`dsh-client-ui-devflow`](../../packages/client/ui-devflow/README.md)).
+The abstract [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition specifies journal-authoritative `list`/`read` with fail-loud invalid journals and warn-and-override projection drift, the explicit `resolveCreate`/`resolve` request/spec splits, the `create` path (sequence allocation past archived cards → exclusive directory creation → the journal's first `created` entry as the only commit point → projection write → `devflow/card-created`), the `transition` pipeline (revision CAS → edge legality → the `devflow/transition` waterfall → journal append as the only commit point → projection rewrite → `devflow/stage-changed`), and the exclusive `claim` lease. [`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) is the file Service Provider; [`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.md) is the model-facing Consumer and [`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.md) the gate policy on the waterfall — command gates plus one-shot human approvals over the interaction plane, with unreachable-responder moves parked `blocked` for a human. [`dsh-devflow-driver`](../../packages/devflow/devflow-driver/README.md) claims stage work on `devflow/stage-changed` and drives it through subagent executors; [`dsh-command-devflow`](../../packages/devflow/command-devflow/README.md) is the deterministic `/devflow` intervention plane — board and card views, moves through the same executor (gates still decide), forced lease takeover, and `archiveDone` archiving; the Web session header renders the board read-only over the Remote `devflow` namespace ([`dsh-client-ui-devflow`](../../packages/client/ui-devflow/README.md)).
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -165,6 +165,24 @@ abstract list(filter?: CardFilter): Promise<DevCard[]>
  * @returns the card with journal-derived current state.
  */
 abstract read(id: DevflowCardId): Promise<DevCard>
+
+/**
+ * Apply implementation-owned defaults to a creation request: the slug when
+ * omitted and the creation timestamp.
+ * @param request - the caller's request.
+ * @returns the fully specified spec to hand to {@link create}.
+ */
+abstract resolveCreate(request: CreateRequest): CreateSpec
+
+/**
+ * Create one card in the active set: sequence-number allocation, the
+ * exclusive card-directory creation, the journal's first `created` entry
+ * (the only commit point), the projection write, then `devflow/card-created`.
+ * Sequence numbers continue past archived cards, so an id is never reissued.
+ * @param spec - a resolved spec from {@link resolveCreate}, never a raw request.
+ * @returns the outcome; domain rejections resolve with `ok: false`.
+ */
+abstract create(spec: CreateSpec): Promise<CreateResult>
 
 /**
  * Apply implementation-owned defaults to a transition request.
@@ -231,6 +249,25 @@ Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow
 <a id="devflow-events"></a>
 
 ### `devflow/*` events
+
+<a id="devflowcard-created--emit"></a>
+
+#### `devflow/card-created` — emit
+
+A new card entered the active set: its journal committed the first `created` entry. Dispatched once per creation, after the projection write.
+
+```ts cordis-catalog
+/**
+ * A new card entered the active set: its journal committed the first
+ * `created` entry. Dispatched once per creation, after the projection
+ * write.
+ * @mode emit
+ * @param card - the created card, at `draft` with revision 1.
+ */
+'devflow/card-created'(card: DevCard): void
+```
+
+Source: [`packages/devflow/devflow/src/types.ts`](../../packages/devflow/devflow/src/types.ts)
 
 <a id="devflowstage-changed--emit"></a>
 

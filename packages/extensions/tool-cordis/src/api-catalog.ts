@@ -695,6 +695,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the card with journal-derived current state.',
       },
       {
+        signature: 'abstract resolveCreate(request: CreateRequest): CreateSpec',
+        description: 'Apply implementation-owned defaults to a creation request: the slug when omitted and the creation timestamp.',
+        parameters: [{ name: 'request', description: 'the caller\'s request.' }],
+        returns: 'the fully specified spec to hand to {@link create}.',
+      },
+      {
+        signature: 'abstract create(spec: CreateSpec): Promise<CreateResult>',
+        description: 'Create one card in the active set: sequence-number allocation, the exclusive card-directory creation, the journal\'s first `created` entry (the only commit point), the projection write, then `devflow/card-created`. Sequence numbers continue past archived cards, so an id is never reissued.',
+        parameters: [{ name: 'spec', description: 'a resolved spec from {@link resolveCreate}, never a raw request.' }],
+        returns: 'the outcome; domain rejections resolve with `ok: false`.',
+      },
+      {
         signature: 'abstract resolve(request: TransitionRequest): TransitionSpec',
         description: 'Apply implementation-owned defaults to a transition request.',
         parameters: [{ name: 'request', description: 'the caller\'s request.' }],
@@ -2627,6 +2639,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
   },
   {
+    name: 'devflow/card-created',
+    mode: 'emit',
+    signature: '\'devflow/card-created\'(card: DevCard): void',
+    summary: 'A new card entered the active set: its journal committed the first `created` entry.',
+    description: 'A new card entered the active set: its journal committed the first `created` entry. Dispatched once per creation, after the projection write.',
+    parameters: [{ name: 'card', description: 'the created card, at `draft` with revision 1.' }],
+  },
+  {
     name: 'devflow/stage-changed',
     mode: 'emit',
     signature: '\'devflow/stage-changed\'(card: DevCard, from: CardLocation): void',
@@ -3299,8 +3319,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CreateGoalResult {\n    readonly ref: GoalRef;\n}',
   },
   {
+    name: 'CreateRejectionCode',
+    declaration: 'export type CreateRejectionCode = \'empty-title\' | \'invalid-slug\' | \'exists\';',
+  },
+  {
+    name: 'CreateRequest',
+    declaration: 'export interface CreateRequest {\n    title: string;\n    body: string;\n    slug?: string;\n    by: DevActor;\n}',
+  },
+  {
+    name: 'CreateResult',
+    declaration: 'export type CreateResult = {\n    ok: true;\n    card: DevCard;\n} | {\n    ok: false;\n    code: CreateRejectionCode;\n    message: string;\n};',
+  },
+  {
     name: 'CreateSessionOptions',
     declaration: 'export interface CreateSessionOptions {\n    readonly seed?: readonly SessionEvent[];\n    readonly meta?: {\n        readonly cwd?: string;\n        readonly parentSession?: SessionId;\n        readonly createdAt?: number;\n        readonly seedLength?: number;\n        readonly origin?: \'subagent\';\n        readonly delegationDepth?: number;\n        readonly agentPreset?: string;\n    };\n}',
+  },
+  {
+    name: 'CreateSpec',
+    declaration: 'export interface CreateSpec extends CreateRequest {\n    slug: string;\n    at: string;\n}',
   },
   {
     name: 'CreateTeamTaskRequest',

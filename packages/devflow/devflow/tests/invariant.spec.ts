@@ -55,3 +55,28 @@ describe('devflow stage-changed invariants', () => {
     }).toThrow(/revisions must strictly increase/)
   })
 })
+
+describe('devflow card-created invariants', () => {
+  it('accepts a fresh draft card at revision 1, and its later moves continue the stream', async () => {
+    const ctx = await setup()
+    expect(() => {
+      ctx.emit('devflow/card-created', card('0001-a', 'draft', 1))
+      ctx.emit('devflow/stage-changed', card('0001-a', 'designing', 2), 'draft')
+    }).not.toThrow()
+  })
+
+  it('rejects a created card that is not a fresh draft', async () => {
+    const ctx = await setup()
+    expect(() => {
+      ctx.emit('devflow/card-created', card('0001-a', 'designing', 2))
+    }).toThrow(/must enter the board as "draft" at revision 1/)
+  })
+
+  it('rejects re-creating an id the stream already knows', async () => {
+    const ctx = await setup()
+    ctx.emit('devflow/card-created', card('0001-a', 'draft', 1))
+    expect(() => {
+      ctx.emit('devflow/card-created', card('0001-a', 'draft', 1))
+    }).toThrow(/never reissued/)
+  })
+})

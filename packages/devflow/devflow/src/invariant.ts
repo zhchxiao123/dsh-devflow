@@ -12,11 +12,22 @@ export const name = 'devflow-invariant'
 export const inject = ['invariants']
 
 /**
- * Validate the `devflow/stage-changed` stream: per card, revisions strictly
- * increase and every notification reports an actual move.
+ * Validate the devflow notification streams: `devflow/card-created` announces
+ * only fresh drafts at revision 1 for ids the stream has never seen, and per
+ * card, `devflow/stage-changed` revisions strictly increase while every
+ * notification reports an actual move.
  */
 const install: InvariantInstaller = (ctx: Context, fail: InvariantFailure) => {
   const lastRevision = new Map<string, number>()
+  ctx.on('devflow/card-created', (card: DevCard) => {
+    if (card.stage !== 'draft' || card.stageRevision !== 1) {
+      fail(`devflow/card-created for card ${card.id} reports "${card.stage}" at rev ${card.stageRevision}; a card must enter the board as "draft" at revision 1`)
+    }
+    if (lastRevision.has(card.id)) {
+      fail(`devflow/card-created repeats card ${card.id}; an id is never reissued`)
+    }
+    lastRevision.set(card.id, card.stageRevision)
+  }, { global: true })
   ctx.on('devflow/stage-changed', (card: DevCard, from: CardLocation) => {
     if (card.stage === from) {
       fail(`devflow/stage-changed for card ${card.id} reports no move (still at "${from}")`)

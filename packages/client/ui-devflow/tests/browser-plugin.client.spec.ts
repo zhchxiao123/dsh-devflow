@@ -27,7 +27,7 @@ interface Bench {
   ctx: Context
   fiber: ReturnType<Context['plugin']>
   listCalls: number
-  listeners: (() => void)[]
+  listeners: { event: string; listener: () => void }[]
 }
 
 /** Boot the browser half over a real slot tree and a scripted Remote devflow namespace. */
@@ -51,8 +51,8 @@ async function bench(listResult: () => unknown): Promise<Bench> {
   }
   ctx.provide('remote', {
     devflow: devflowNamespace,
-    $on: (_event: string, listener: () => void) => {
-      state.listeners.push(listener)
+    $on: (event: string, listener: () => void) => {
+      state.listeners.push({ event, listener })
       return () => {}
     },
   } as never)
@@ -83,19 +83,19 @@ describe('ui-devflow browser half', () => {
     expect(headerEntryIds(ctx)).not.toContain('devflow-board')
   })
 
-  it('fetches at activation, per established connection, and per forwarded stage-changed event', async () => {
+  it('fetches at activation, per established connection, and per forwarded devflow event', async () => {
     const state = await bench(() => ({ ok: true, value: [] }))
     expect(state.listCalls).toBe(1)
-    expect(state.listeners).toHaveLength(1)
-    state.listeners[0]!()
-    expect(state.listCalls).toBe(2)
+    expect(state.listeners.map(entry => entry.event).sort()).toEqual(['devflow/card-created', 'devflow/stage-changed'])
+    for (const entry of state.listeners) entry.listener()
+    expect(state.listCalls).toBe(3)
     // The first connection lands after activation, so its reset re-fetches the
     // board that the activation fetch could not reach.
     state.ctx.emit('connection/reset')
-    expect(state.listCalls).toBe(3)
+    expect(state.listCalls).toBe(4)
     await state.fiber.dispose()
     state.ctx.emit('connection/reset')
-    expect(state.listCalls).toBe(3)
+    expect(state.listCalls).toBe(4)
   })
 
   it('contains a failed or rejected fetch instead of breaking activation', async () => {
@@ -106,7 +106,7 @@ describe('ui-devflow browser half', () => {
     })
     expect(state.listCalls).toBe(1)
     mode = 'throw'
-    state.listeners[0]!()
+    state.listeners[0]!.listener()
     expect(state.listCalls).toBe(2)
     await state.fiber.dispose()
   })

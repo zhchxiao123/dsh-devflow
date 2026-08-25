@@ -617,7 +617,7 @@ export interface Config {
 }
 ```
 
-来源：[`packages/devflow/devflow-filesystem/src/index.ts:38`](../packages/devflow/devflow-filesystem/src/index.ts)
+来源：[`packages/devflow/devflow-filesystem/src/index.ts:41`](../packages/devflow/devflow-filesystem/src/index.ts)
 
 <a id="deepseek-aidsh-devflow-gates"></a>
 

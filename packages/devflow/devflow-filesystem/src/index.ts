@@ -23,6 +23,9 @@ import type {
   ClaimHandle,
   ClaimOptions,
   ClaimResult,
+  CreateRequest,
+  CreateResult,
+  CreateSpec,
   DevActor,
   DevCard,
   DevflowJournalEntry,
@@ -48,6 +51,15 @@ export const Config: z<Config> = z.object({
 /** Card directory names: `<seq>-<slug>`, stable from creation. */
 const CARD_DIRECTORY = /^[0-9]+-[a-z0-9][a-z0-9-]*$/
 
+/** Slug grammar of a card directory's suffix; the sequence prefix is allocated. */
+const CARD_SLUG = /^[a-z0-9][a-z0-9-]*$/
+
+/** Ceiling on a derived slug's length, keeping directory names scannable. */
+const SLUG_LIMIT = 48
+
+/** Bound on sequence re-allocation after cross-process directory collisions. */
+const CREATE_ATTEMPTS = 5
+
 /**
  * Filesystem-backed `ctx.devflow` implementation (read side).
  *
@@ -61,6 +73,7 @@ export class FilesystemDevflowStore extends DevflowStore {
 
   private readonly root: string
   private readonly cardChains = new Map<string, Promise<unknown>>()
+  private createChain: Promise<unknown> = Promise.resolve()
 
   constructor(ctx: Context, config: Config) {
     super(ctx)
@@ -74,6 +87,96 @@ export class FilesystemDevflowStore extends DevflowStore {
    */
   resolve(request: TransitionRequest): TransitionSpec {
     return { ...request, at: new Date().toISOString() }
+  }
+
+  /**
+   * Derive the slug when omitted and stamp the creation timestamp.
+   * @param request - the caller's request.
+   * @returns the fully specified spec for {@link create}.
+   */
+  resolveCreate(request: CreateRequest): CreateSpec {
+    return { ...request, slug: request.slug ?? deriveSlug(request.title), at: new Date().toISOString() }
+  }
+
+  /**
+   * Create one card; creations serialize in-process so concurrent creators
+   * observe each other's sequence allocation.
+   * @param spec - a resolved spec from {@link resolveCreate}.
+   * @returns the outcome; domain rejections resolve with `ok: false`.
+   */
+  create(spec: CreateSpec): Promise<CreateResult> {
+    // `createChain` is always the caught projection of the previous creation,
+    // so it never rejects and one fulfillment callback suffices.
+    const chained = this.createChain.then(() => this.commitCreate(spec))
+    this.createChain = chained.catch(() => {})
+    return chained
+  }
+
+  private async commitCreate(spec: CreateSpec): Promise<CreateResult> {
+    if (spec.title.trim().length === 0) {
+      return { ok: false, code: 'empty-title', message: 'devflow: a card requires a non-empty title' }
+    }
+    if (!CARD_SLUG.test(spec.slug)) {
+      return {
+        ok: false,
+        code: 'invalid-slug',
+        message: `devflow: slug ${JSON.stringify(spec.slug)} must be lowercase letters, digits, and dashes, starting alphanumeric`,
+      }
+    }
+    const tasksDir = join(this.root, 'tasks')
+    await mkdir(tasksDir, { recursive: true })
+    let id: DevflowCardId | undefined
+    for (let attempt = 0; attempt < CREATE_ATTEMPTS && id === undefined; attempt++) {
+      const sequence = await this.nextSequence()
+      const candidate = DevflowCardId(`${String(sequence).padStart(4, '0')}-${spec.slug}`)
+      try {
+        // Exclusive: a plain (non-recursive) mkdir throws EEXIST instead of
+        // adopting a directory another creator reserved first.
+        await mkdir(join(tasksDir, candidate))
+        id = candidate
+      } catch (error) {
+        if (!hasErrorCode(error, 'EEXIST')) throw error
+        // A cross-process creator won this sequence number between the scan
+        // and the exclusive mkdir; rescan for a fresh one.
+      }
+    }
+    if (id === undefined) {
+      return {
+        ok: false,
+        code: 'exists',
+        message: `devflow: allocating a card directory for slug "${spec.slug}" lost ${CREATE_ATTEMPTS} sequence races; retry the creation`,
+      }
+    }
+    // The journal's first entry is the only commit point: a failed write fails
+    // the whole creation, and nothing after it can fail the committed card.
+    const entry: DevflowJournalEntry = { rev: 1, at: spec.at, type: 'created', by: spec.by }
+    await writeFile(join(tasksDir, id, 'journal.jsonl'), JSON.stringify(entry) + '\n')
+    const card: DevCard = {
+      id,
+      title: spec.title,
+      stage: 'draft',
+      stageRevision: 1,
+      body: spec.body.trim(),
+      path: join(tasksDir, id, 'card.md'),
+      artifacts: [],
+    }
+    await this.rewriteProjection(card)
+    this.ctx.emit('devflow/card-created', card)
+    return { ok: true, card }
+  }
+
+  /** Next unissued sequence number: one past the highest active or archived card's. */
+  private async nextSequence(): Promise<number> {
+    let highest = 0
+    const consider = (name: string): void => {
+      const match = /^([0-9]+)-/.exec(name)?.[1]
+      if (match !== undefined) highest = Math.max(highest, Number.parseInt(match, 10))
+    }
+    for (const name of await listDirectories(join(this.root, 'tasks'))) consider(name)
+    for (const month of await listDirectories(join(this.root, 'archive'))) {
+      for (const name of await listDirectories(join(this.root, 'archive', month))) consider(name)
+    }
+    return highest + 1
   }
 
   /**
@@ -490,6 +593,34 @@ export function renderProjection(raw: string | undefined, card: DevCard): string
   if (card.blockedFrom !== undefined) data.blockedFrom = card.blockedFrom
   else delete data.blockedFrom
   return `---\n${stringifyYaml(data)}---\n${parsed?.body ?? `\n${card.body}\n`}`
+}
+
+/**
+ * Derive a card slug from its title: lowercase alphanumeric runs joined by
+ * dashes, bounded by {@link SLUG_LIMIT}; a title yielding nothing (e.g. fully
+ * non-Latin) falls back to `card`, keeping the sequence number the only
+ * distinguishing part.
+ */
+function deriveSlug(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, SLUG_LIMIT)
+    .replace(/-+$/, '')
+  return slug.length === 0 ? 'card' : slug
+}
+
+/** Names of `path`'s subdirectories; an absent `path` lists none. */
+async function listDirectories(path: string): Promise<string[]> {
+  let entries
+  try {
+    entries = await readdir(path, { withFileTypes: true, encoding: 'utf8' })
+  } catch (error) {
+    if (isAbsentPathError(error)) return []
+    throw error
+  }
+  return entries.filter(entry => entry.isDirectory()).map(entry => entry.name)
 }
 
 async function atomicReplace(path: string, content: string): Promise<void> {

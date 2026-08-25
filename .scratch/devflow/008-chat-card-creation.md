@@ -1,6 +1,7 @@
 ---
 title: 'devflow 聊天建卡:缝 create + devflow_create 工具 + card-created 事件 + 看板实时刷新'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-26
 prd: .agents/prd/2026-08-26-devflow-workspace-binding-and-chat-creation.md
 ---
@@ -27,3 +28,9 @@ PRD:`.agents/prd/2026-08-26-devflow-workspace-binding-and-chat-creation.md`
 ## Blocked by
 
 None - can start immediately
+
+## Resolution
+
+Shipped on branch worktree-devflow-prd. The seam grew `resolveCreate` (slug derivation + timestamp, the explicit defaulting step) and `create` (sequence allocation past active AND archived cards so ids never reissue, exclusive non-recursive mkdir reservation with rescan-retry, journal-first commit, projection write via the standard degradation path, then the new `devflow/card-created` emit — creation runs no transition waterfall since governance starts at the first move). `devflow_create` requires an owning agent session and logs a `devflow/created` Session event; `devflow/card-created` joined the Remote forwarded allowlist and the board client refetches on it. Stable rejection codes: `empty-title`, `invalid-slug`, `exists` (five lost sequence races).
+
+Verified: store-seam create.spec (happy path, empty-root numbering, explicit/derived/fallback slug, archived-sequence continuation, validation codes, in-process concurrency, slug bounding, infrastructure rejections) + create-contention.spec (cross-process mkdir race simulated at the fs boundary: rescan-retry and `exists` exhaustion) + tool loader-composition increment (disk artifacts, session event, board visibility, domain and non-agent rejections, presentCall) + invariant companion (fresh-draft-rev-1, never-reissued id) + browser-plugin listener wiring + real-browser board e2e; per-file coverage 100% on touched devflow/ui-devflow sources; typecheck, lint, doc-sync (catalogs regenerated bilingually) all green. The keyless-snapshot surface for tool behavior follows this feature's established precedent: the real-Loader composition transcript (devflow has no examples/ snapshot lane yet; the gen-tool-catalog harvest expectation was brought current with all six devflow tools). The live "new row appears" browser assertion lands with 010's two-workspace e2e as planned.

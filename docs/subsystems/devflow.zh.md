@@ -130,7 +130,7 @@ interface CardFilter {
 
 ## 服务行为
 
-抽象的 [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition 规定 journal 权威的 `list`/`read`（journal 非法则读取 fail-loud，投影漂移告警并覆盖）、显式的 `resolve` request/spec 拆分、`transition` 管线（revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加作为唯一提交点 → 投影重写 → `devflow/stage-changed`）与独占 `claim` 租约。[`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) 是文件 Service Provider；[`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.zh.md) 是模型侧 Consumer，[`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.zh.md) 是 waterfall 上的门禁策略——命令门禁加经交互面的一次性人工审批，应答者不可达的移动停驻 `blocked` 等人。[`dsh-devflow-driver`](../../packages/devflow/devflow-driver/README.zh.md) 在 `devflow/stage-changed` 上认领阶段工作并经 subagent 执行器推进；[`dsh-command-devflow`](../../packages/devflow/command-devflow/README.zh.md) 是确定性的 `/devflow` 干预平面——看板与卡片视图、经同一执行器的移动（门禁照常裁决）、强制租约接管与 `archiveDone` 归档；Web 会话头部经 Remote `devflow` 命名空间只读渲染看板（[`dsh-client-ui-devflow`](../../packages/client/ui-devflow/README.zh.md)）。
+抽象的 [`DevflowStore`](../../packages/devflow/devflow/src/index.ts) Service Definition 规定 journal 权威的 `list`/`read`（journal 非法则读取 fail-loud，投影漂移告警并覆盖）、显式的 `resolveCreate`/`resolve` request/spec 拆分、`create` 路径（越过归档卡的顺序号分配 → 独占目录创建 → journal 首条 `created` 作为唯一提交点 → 投影写入 → `devflow/card-created`）、`transition` 管线（revision CAS → 边合法性 → `devflow/transition` waterfall → journal 追加作为唯一提交点 → 投影重写 → `devflow/stage-changed`）与独占 `claim` 租约。[`FilesystemDevflowStore`](../../packages/devflow/devflow-filesystem/src/index.ts) 是文件 Service Provider；[`dsh-tool-devflow`](../../packages/devflow/tool-devflow/README.zh.md) 是模型侧 Consumer，[`dsh-devflow-gates`](../../packages/devflow/devflow-gates/README.zh.md) 是 waterfall 上的门禁策略——命令门禁加经交互面的一次性人工审批，应答者不可达的移动停驻 `blocked` 等人。[`dsh-devflow-driver`](../../packages/devflow/devflow-driver/README.zh.md) 在 `devflow/stage-changed` 上认领阶段工作并经 subagent 执行器推进；[`dsh-command-devflow`](../../packages/devflow/command-devflow/README.zh.md) 是确定性的 `/devflow` 干预平面——看板与卡片视图、经同一执行器的移动（门禁照常裁决）、强制租约接管与 `archiveDone` 归档；Web 会话头部经 Remote `devflow` 命名空间只读渲染看板（[`dsh-client-ui-devflow`](../../packages/client/ui-devflow/README.zh.md)）。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -165,6 +165,24 @@ abstract list(filter?: CardFilter): Promise<DevCard[]>
  * @returns the card with journal-derived current state.
  */
 abstract read(id: DevflowCardId): Promise<DevCard>
+
+/**
+ * Apply implementation-owned defaults to a creation request: the slug when
+ * omitted and the creation timestamp.
+ * @param request - the caller's request.
+ * @returns the fully specified spec to hand to {@link create}.
+ */
+abstract resolveCreate(request: CreateRequest): CreateSpec
+
+/**
+ * Create one card in the active set: sequence-number allocation, the
+ * exclusive card-directory creation, the journal's first `created` entry
+ * (the only commit point), the projection write, then `devflow/card-created`.
+ * Sequence numbers continue past archived cards, so an id is never reissued.
+ * @param spec - a resolved spec from {@link resolveCreate}, never a raw request.
+ * @returns the outcome; domain rejections resolve with `ok: false`.
+ */
+abstract create(spec: CreateSpec): Promise<CreateResult>
 
 /**
  * Apply implementation-owned defaults to a transition request.
@@ -231,6 +249,25 @@ Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow
 <a id="devflow-events"></a>
 
 ### `devflow/*` events
+
+<a id="devflowcard-created--emit"></a>
+
+#### `devflow/card-created` — emit
+
+A new card entered the active set: its journal committed the first `created` entry. Dispatched once per creation, after the projection write.
+
+```ts cordis-catalog
+/**
+ * A new card entered the active set: its journal committed the first
+ * `created` entry. Dispatched once per creation, after the projection
+ * write.
+ * @mode emit
+ * @param card - the created card, at `draft` with revision 1.
+ */
+'devflow/card-created'(card: DevCard): void
+```
+
+Source: [`packages/devflow/devflow/src/types.ts`](../../packages/devflow/devflow/src/types.ts)
 
 <a id="devflowstage-changed--emit"></a>
 

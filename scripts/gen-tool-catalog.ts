@@ -284,7 +284,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(ToolDevflow)
     },
     note:
-      'Not in any shipped tree yet (the devflow bundle lands with the later PRD slices). Five tools over the ctx.devflow task-card seam: two reads, lease-taking, revision-checked stage moves, and artifact registration. Current stage always comes from journal replay, so a structurally invalid journal surfaces as a tool error naming the file and line; every committed agent move is also recorded in the calling Session.',
+      'Not in any shipped tree yet (the devflow bundle lands with the later PRD slices). Six tools over the ctx.devflow task-card seam: two reads, card creation, lease-taking, revision-checked stage moves, and artifact registration. Current stage always comes from journal replay, so a structurally invalid journal surfaces as a tool error naming the file and line; every committed agent creation and move is also recorded in the calling Session.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-bash-persistent',

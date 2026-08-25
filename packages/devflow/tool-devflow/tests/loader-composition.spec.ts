@@ -337,6 +337,75 @@ describe('tool-devflow real Loader composition through cordis.yml', () => {
     }
   }, 30_000)
 
+  it('creates a card from chat input end to end, recording the session event', async () => {
+    const devflowRoot = await mkdtemp(join(tmpdir(), 'dsh-devflow-data-'))
+    try {
+      const ctx = await boot(`    root: ${JSON.stringify(devflowRoot)}`)
+      const owner = agent(ctx, 'devflow-loader-creator')
+      const created: string[] = []
+      ctx.on('devflow/card-created', (card) => { created.push(card.id) })
+
+      const schemas = ctx.tools.schemas().map(schema => schema.name)
+      expect(schemas).toContain('devflow_create')
+
+      const result = await execute(
+        ctx,
+        'devflow_create',
+        { title: 'Add retry backoff', body: '## Requirement\nFull jitter.\n\n## Acceptance\n- [ ] jitter applied' },
+        owner,
+      )
+      expect(result.isError).toBe(false)
+      expect(result.text).toBe('Created card 0001-add-retry-backoff [draft] Add retry backoff.')
+      expect(created).toEqual(['0001-add-retry-backoff'])
+
+      const journal = await readFile(join(devflowRoot, 'tasks', '0001-add-retry-backoff', 'journal.jsonl'), 'utf8')
+      expect(JSON.parse(journal.trim())).toMatchObject({
+        rev: 1,
+        type: 'created',
+        by: { kind: 'agent', session: 'devflow-loader-creator' },
+      })
+      const projected = await readFile(join(devflowRoot, 'tasks', '0001-add-retry-backoff', 'card.md'), 'utf8')
+      expect(projected).toContain('title: Add retry backoff')
+      expect(projected).toContain('- [ ] jitter applied')
+
+      // Model-visible ⟺ logged: the creation lands in the owning session.
+      const recorded = owner.session.events.filter(event => event.type === 'devflow/created')
+      expect(recorded.map(event => event.data)).toEqual([
+        { id: '0001-add-retry-backoff', title: 'Add retry backoff' },
+      ])
+
+      // The created card is immediately on the board the model reads.
+      const list = await execute(ctx, 'devflow_list', {})
+      expect(list.text).toContain('0001-add-retry-backoff [draft] Add retry backoff')
+
+      // Domain rejections surface as tool errors with the stable message.
+      const invalid = await execute(ctx, 'devflow_create', { title: 'Bad slug', body: 'x', slug: 'Not Valid' }, owner)
+      expect(invalid.isError).toBe(true)
+      expect(invalid.text).toContain('lowercase letters, digits, and dashes')
+
+      // A non-agent caller has no session to attribute the creation to.
+      const anonymous = await execute(ctx, 'devflow_create', { title: 'Nobody', body: 'x' })
+      expect(anonymous.isError).toBe(true)
+      expect(anonymous.text).toContain('require an owning agent session')
+      expect(created).toEqual(['0001-add-retry-backoff'])
+
+      expect(ctx.tools.get('devflow_create')?.presentCall?.({ title: 'Add retry backoff', body: 'b' })).toEqual({
+        card: 'generic',
+        title: 'Create devflow card: Add retry backoff',
+        kind: 'edit',
+        rawInput: { title: 'Add retry backoff' },
+      })
+      expect(ctx.tools.get('devflow_create')?.presentCall?.({ title: 'T', body: 'b', slug: 'custom' })).toEqual({
+        card: 'generic',
+        title: 'Create devflow card: T',
+        kind: 'edit',
+        rawInput: { title: 'T', slug: 'custom' },
+      })
+    } finally {
+      await rm(devflowRoot, { recursive: true, force: true })
+    }
+  }, 30_000)
+
   it('rejects a non-agent mutation without touching the card', async () => {
     const devflowRoot = await mkdtemp(join(tmpdir(), 'dsh-devflow-data-'))
     try {

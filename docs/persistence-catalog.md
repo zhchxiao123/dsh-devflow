@@ -395,6 +395,20 @@ Source: [`packages/compaction/compaction/src/types.ts:33`](../packages/compactio
 
 ### `devflow/*`
 
+<a id="devflowcreated--log-only"></a>
+
+#### `devflow/created` — log-only
+
+```ts persistence-catalog
+/**
+ * Records one committed agent-initiated devflow card creation.
+ * @param data - the created card's identity and title.
+ */
+'devflow/created': DevflowCreatedData
+```
+
+Source: [`packages/devflow/tool-devflow/src/types.ts:38`](../packages/devflow/tool-devflow/src/types.ts)
+
 <a id="devflowtransition--log-only"></a>
 
 #### `devflow/transition` — log-only
@@ -407,7 +421,7 @@ Source: [`packages/compaction/compaction/src/types.ts:33`](../packages/compactio
 'devflow/transition': DevflowTransitionData
 ```
 
-Source: [`packages/devflow/tool-devflow/src/types.ts:27`](../packages/devflow/tool-devflow/src/types.ts)
+Source: [`packages/devflow/tool-devflow/src/types.ts:33`](../packages/devflow/tool-devflow/src/types.ts)
 
 ### `feedback/*`
 

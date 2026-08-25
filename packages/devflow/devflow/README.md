@@ -12,6 +12,8 @@ Service Definition for the **`ctx.devflow` capability seam**: file-backed task c
 |---|---|
 | `list(filter?)` | Cards ordered by id; `filter.stage` narrows to one current location. |
 | `read(id)` | One card with journal-derived state; a missing card throws. |
+| `resolveCreate(request)` | Explicit defaulting: turns a caller `CreateRequest` (title, Markdown body, optional slug, actor) into the fully specified `CreateSpec` — the slug derived from the title when omitted, plus the creation timestamp. |
+| `create(spec)` | Creates one card: sequence-number allocation (continuing past archived cards, so an id is never reissued) → exclusive directory creation → the journal's first `created` entry (the only commit point) → projection write → `devflow/card-created`. Domain rejections resolve `ok: false` with a stable code (`empty-title`, `invalid-slug`, `exists`); only infrastructure failures reject. |
 | `resolve(request)` | Explicit defaulting: turns a caller `TransitionRequest` into the fully specified `TransitionSpec`. |
 | `transition(spec)` | Commits one move: revision CAS → edge check → `devflow/transition` waterfall → journal append (the only commit point) → projection rewrite → `devflow/stage-changed`. Domain rejections resolve `ok: false` with a stable code (`revision-mismatch`, `illegal-edge`, `reason-required`, `vetoed`); only infrastructure failures reject. |
 | `claim(id, owner, options?)` | Takes the card's exclusive lease; a held lease resolves with the current holder, unless `options.staleAfterMs` marks its heartbeat lapsed — then the lease is taken over with a journaled `claim-expired` entry. |
@@ -29,9 +31,10 @@ Current state always comes from journal replay; a card file's frontmatter is a r
 | Event | Mode | Meaning |
 |---|---|---|
 | `devflow/transition` | `waterfall` | Single-decision pipeline before the commit, dispatched with the complete `TransitionAttempt` (spec plus departure); a policy listener that owns the decision returns `{ allowed: false, reason }` without calling `next()`. [`dsh-devflow-gates`](../devflow-gates/README.md) runs command policies here. |
+| `devflow/card-created` | `emit` | A new card entered the active set: its journal committed the first `created` entry. |
 | `devflow/stage-changed` | `emit` | A card settled at a new location after a committed transition. |
 
-The invariant companion validates the emit stream: per card, `stageRevision` strictly increases and every notification reports an actual move.
+The invariant companion validates the emit streams: `card-created` announces only fresh drafts at revision 1 for never-seen ids, and per card, `stage-changed` revisions strictly increase while every notification reports an actual move.
 
 ## Model Experience
 
@@ -43,5 +46,5 @@ None; this package neither assembles nor sends a provider request.
 
 ## Known Limitations and Deferred Work
 
-- **No card-creation operation** — the seam begins at an existing card; humans or outside tooling create the card file and its journal in the provider's on-disk format.
 - **The archive is write-only** — `archiveDone` removes done cards from the active set; no seam operation lists or restores archived cards.
+- **No card editing after creation** — `create` fixes the title and body once; changing a card's content remains a direct edit of its `card.md` in the provider's on-disk format.

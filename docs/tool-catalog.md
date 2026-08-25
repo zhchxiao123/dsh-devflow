@@ -21,7 +21,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-bash` | `bash` | `ctx.tools`, `ctx.shell`, `ctx.systemPrompt`, `ctx.shellEnv`, `ctx.jobs at call time for run_in_background` | `tool/call`, `tool/result` | - | The bash tool is the model-facing consumer of the bash executor seam. A `run_in_background` run registers with the generic `ctx.jobs` runtime and is collected/stopped through the `job_*` tools from `@deepseek-ai/dsh-tool-jobs`; the `enableRunInBackground` config (default true) removes the parameter entirely when disabled. |
 | `@deepseek-ai/dsh-tool-pwsh` | `pwsh` | `ctx.tools`, `ctx.shell`, `ctx.systemPrompt`, `ctx.shellEnv`, `ctx.jobs at call time for run_in_background` | `tool/call`, `tool/result` | - | The pwsh tool is the PowerShell-dialect consumer of the bash executor seam for Windows compositions (a PowerShell executor such as `@deepseek-ai/dsh-pwsh-local` backs `ctx.shell`); it mirrors the bash tool call-for-call minus sandbox controls — `run_in_background` runs register with the generic `ctx.jobs` runtime and are collected/stopped through the `job_*` tools, and the managed `DSH_*` environment comes from `@deepseek-ai/dsh-shell-env`. Each call runs in a fresh process (no persistent PTY session), with native `C:\...` paths and `$env:NAME` variables. |
 | `@deepseek-ai/dsh-tool-cordis` | `cordis_define`, `cordis_inspect_list`, `cordis_inspect_query`, `cordis_inspect_self`, `cordis_run`, `cordis_stop`, `cordis_undefine` | `ctx.tools`, `ctx.dynamicCordisRunner` | `tool/call`, `tool/result`, `process-local dynamic package lifecycle` | - | Not in any shipped tree (a deliberate opt-in — dynamic package code reaches the real runtime, see .agents/notes/implemented/feature/2026-07-08-self-referential-cordis-toolset.md). The toolset injects `ctx.dynamicCordisRunner` from `@deepseek-ai/dsh-cordis-host-runner`, which owns the definition registry and the vm sandbox; a composition missing it never activates the tools. A running package may register ADDITIONAL model-visible tools until it is stopped, undefined, or DSH restarts; a full changed request header logs those tool-set changes. |
-| `@deepseek-ai/dsh-tool-devflow` | `devflow_attach_artifact`, `devflow_list`, `devflow_show`, `devflow_take`, `devflow_transition` | `ctx.tools`, `ctx.devflow` | `tool/call`, `tool/result` | - | Not in any shipped tree yet (the devflow bundle lands with the later PRD slices). Five tools over the ctx.devflow task-card seam: two reads, lease-taking, revision-checked stage moves, and artifact registration. Current stage always comes from journal replay, so a structurally invalid journal surfaces as a tool error naming the file and line; every committed agent move is also recorded in the calling Session. |
+| `@deepseek-ai/dsh-tool-devflow` | `devflow_attach_artifact`, `devflow_create`, `devflow_list`, `devflow_show`, `devflow_take`, `devflow_transition` | `ctx.tools`, `ctx.devflow` | `tool/call`, `tool/result` | - | Not in any shipped tree yet (the devflow bundle lands with the later PRD slices). Six tools over the ctx.devflow task-card seam: two reads, card creation, lease-taking, revision-checked stage moves, and artifact registration. Current stage always comes from journal replay, so a structurally invalid journal surfaces as a tool error naming the file and line; every committed agent creation and move is also recorded in the calling Session. |
 | `@deepseek-ai/dsh-tool-bash-persistent` | `bash` | `ctx.tools`, `ctx.terminals`, `an owning Agent at execution time` | `tool/call`, `PTY shell state`, `tool/result` | - | One owner-isolated persistent bash tool; deployment composition supplies the PTY backend and may override the model-facing environment description. |
 | `@deepseek-ai/dsh-tool-pwsh-persistent` | `pwsh` | `ctx.tools`, `ctx.terminals`, `an owning Agent at execution time` | `tool/call`, `PTY shell state`, `tool/result` | - | One owner-isolated persistent pwsh tool, the Windows counterpart of the persistent bash tool; deployment composition supplies a pwsh-dialect PTY backend and may override the model-facing environment description. |
 | `@deepseek-ai/dsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`, `ctx.fs` | `tool/call`, `fs/observed after view presence/absence, edit absence, or successful mutation`, `tool/result` | - | Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API. |
@@ -537,6 +537,36 @@ Register a stage deliverable on a devflow task card (e.g. artifacts/design.md) a
 
 Source: [`packages/devflow/tool-devflow/src/index.ts`](../packages/devflow/tool-devflow/src/index.ts)
 
+### `devflow_create`
+
+Create a new devflow task card from the current discussion. Give it a concise title and a Markdown body carrying the requirement and its acceptance criteria; the card starts at draft with a fresh sequence number. Use this when the user asks to turn an agreed plan or requirement into a tracked task.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "Human title of the card."
+    },
+    "body": {
+      "type": "string",
+      "description": "Markdown body: the requirement and its acceptance criteria."
+    },
+    "slug": {
+      "type": "string",
+      "description": "Directory-name slug (lowercase letters, digits, dashes); omitted derives one from the title."
+    }
+  },
+  "required": [
+    "title",
+    "body"
+  ]
+}
+```
+
+Source: [`packages/devflow/tool-devflow/src/index.ts`](../packages/devflow/tool-devflow/src/index.ts)
+
 ### `devflow_list`
 
 List the devflow task cards of this workspace with their current stage. Each card is one unit of development work moving through draft, designing, ready, developing, reviewing, testing, done; `blocked` marks a card waiting on something external. Use `stage` to list only the cards at one location.
@@ -657,7 +687,7 @@ Move one devflow task card to a new stage. Pass the `stageRevision` you last obs
 
 Source: [`packages/devflow/tool-devflow/src/index.ts`](../packages/devflow/tool-devflow/src/index.ts)
 
-Not in any shipped tree yet (the devflow bundle lands with the later PRD slices). Five tools over the ctx.devflow task-card seam: two reads, lease-taking, revision-checked stage moves, and artifact registration. Current stage always comes from journal replay, so a structurally invalid journal surfaces as a tool error naming the file and line; every committed agent move is also recorded in the calling Session.
+Not in any shipped tree yet (the devflow bundle lands with the later PRD slices). Six tools over the ctx.devflow task-card seam: two reads, card creation, lease-taking, revision-checked stage moves, and artifact registration. Current stage always comes from journal replay, so a structurally invalid journal surfaces as a tool error naming the file and line; every committed agent creation and move is also recorded in the calling Session.
 
 <a id="deepseek-aidsh-tool-bash-persistent"></a>
 

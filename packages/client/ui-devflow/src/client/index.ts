@@ -4,7 +4,7 @@
  * task board read-only from the page's top-right corner. The board arrives through
  * the Remote `devflow` namespace — one fetch per established connection
  * (`connection/reset`, which also fires on the first connect) and one per
- * forwarded `devflow/stage-changed` event — and lands in a declared store, so
+ * forwarded `devflow/stage-changed` or `devflow/card-created` event — and lands in a declared store, so
  * the pill and the open panel always show one fetch's cards. The plugin issues
  * no mutations: card moves belong to the model tools and the `/devflow`
  * intervention plane.
@@ -58,6 +58,7 @@ export function apply(ctx: ClientContext): void {
     }
   }
   ctx.effect(() => ctx.remote.$on('devflow/stage-changed', () => { void refresh() }), 'ui-devflow: board refresh')
+  ctx.effect(() => ctx.remote.$on('devflow/card-created', () => { void refresh() }), 'ui-devflow: creation refresh')
   // Plugin activation precedes the first connection, so the initial board
   // load rides connection/reset; the immediate fetch below only serves an
   // HMR remount on an already-open connection.

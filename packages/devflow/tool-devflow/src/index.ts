@@ -1,11 +1,12 @@
 /**
  * Model-facing devflow tools: `devflow_list` surveys the task board,
- * `devflow_show` reads one card, `devflow_take` claims a ready card into
+ * `devflow_show` reads one card, `devflow_create` turns a chat-agreed
+ * requirement into a new draft card, `devflow_take` claims a ready card into
  * development, and `devflow_transition` commits one stage move. All are thin
  * Consumers over `ctx.devflow`; state derivation, edge legality, and rejection
- * semantics live behind the seam, and every committed agent-initiated move is
- * also recorded in the calling agent's Session. Named exports preserve loader
- * injection metadata.
+ * semantics live behind the seam, and every committed agent-initiated creation
+ * and move is also recorded in the calling agent's Session. Named exports
+ * preserve loader injection metadata.
  * @module @deepseek-ai/dsh-tool-devflow
  */
 
@@ -123,6 +124,52 @@ export function apply(ctx: Context): void {
       card: 'generic',
       title: args.stage === undefined ? 'List devflow cards' : `List devflow cards at ${args.stage}`,
       kind: 'read',
+    }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'devflow_create',
+    description:
+      'Create a new devflow task card from the current discussion. Give it a concise title '
+      + 'and a Markdown body carrying the requirement and its acceptance criteria; the card '
+      + 'starts at draft with a fresh sequence number. Use this when the user asks to turn '
+      + 'an agreed plan or requirement into a tracked task.',
+    parameters: {
+      title: { type: 'string', required: true, description: 'Human title of the card.' },
+      body: {
+        type: 'string',
+        required: true,
+        description: 'Markdown body: the requirement and its acceptance criteria.',
+      },
+      slug: {
+        type: 'string',
+        description: 'Directory-name slug (lowercase letters, digits, dashes); omitted derives one from the title.',
+      },
+    },
+    output: {
+      schema: CARD_SUMMARY_SCHEMA,
+      render: (_args, value) => [{
+        type: 'text',
+        text: `Created card ${value.id} [${value.stage}] ${value.title}.`,
+      }],
+    },
+    async execute(args, exec) {
+      const agent = requireAgent(exec)
+      const result = await ctx.devflow.create(ctx.devflow.resolveCreate({
+        title: args.title,
+        body: args.body,
+        ...args.slug !== undefined ? { slug: args.slug } : {},
+        by: { kind: 'agent', session: agent.session.id },
+      }))
+      if (!result.ok) throw new Error(result.message)
+      agent.session.append('devflow/created', { id: result.card.id, title: result.card.title })
+      return summarize(result.card)
+    },
+    presentCall: args => ({
+      card: 'generic',
+      title: `Create devflow card: ${args.title}`,
+      kind: 'edit',
+      rawInput: { title: args.title, ...args.slug !== undefined ? { slug: args.slug } : {} },
     }),
   }))
 

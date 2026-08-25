@@ -29,6 +29,14 @@ declare module '@deepseek-ai/cordis' {
      * @param from - the location the card departed.
      */
     'devflow/stage-changed'(card: DevCard, from: CardLocation): void
+    /**
+     * A new card entered the active set: its journal committed the first
+     * `created` entry. Dispatched once per creation, after the projection
+     * write.
+     * @mode emit
+     * @param card - the created card, at `draft` with revision 1.
+     */
+    'devflow/card-created'(card: DevCard): void
   }
 }
 
@@ -125,6 +133,38 @@ export interface CardFilter {
   /** Only cards currently at this location. */
   stage?: CardLocation
 }
+
+/** Caller view of one card creation; `resolveCreate` turns it into a {@link CreateSpec}. */
+export interface CreateRequest {
+  /** Human title recorded in the card file's frontmatter. */
+  title: string
+  /** Markdown body below the frontmatter: the requirement and its acceptance criteria. */
+  body: string
+  /** Directory-name slug; omitted derives one from the title. */
+  slug?: string
+  /** Who creates the card; recorded in the journal's first entry. */
+  by: DevActor
+}
+
+/** Fully specified creation input produced by `resolveCreate`, never a raw request. */
+export interface CreateSpec extends CreateRequest {
+  /** The resolved directory-name slug. */
+  slug: string
+  /** Creation timestamp stamped at resolution. */
+  at: string
+}
+
+/** Stable rejection codes of {@link CreateResult}; the discriminant is `code`. */
+export type CreateRejectionCode = 'empty-title' | 'invalid-slug' | 'exists'
+
+/**
+ * Creation outcome. Domain rejections resolve with `ok: false` and a stable
+ * code; only infrastructure failures (unwritable root, unreadable directory
+ * listing) reject the promise.
+ */
+export type CreateResult =
+  | { ok: true; card: DevCard }
+  | { ok: false; code: CreateRejectionCode; message: string }
 
 /** Caller view of one intended stage move; `resolve` turns it into a {@link TransitionSpec}. */
 export interface TransitionRequest {

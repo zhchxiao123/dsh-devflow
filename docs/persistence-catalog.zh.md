@@ -397,6 +397,20 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 ### `devflow/*`
 
+<a id="devflowcreated--log-only"></a>
+
+#### `devflow/created` — log-only
+
+```ts persistence-catalog
+/**
+ * Records one committed agent-initiated devflow card creation.
+ * @param data - the created card's identity and title.
+ */
+'devflow/created': DevflowCreatedData
+```
+
+来源：[`packages/devflow/tool-devflow/src/types.ts:38`](../packages/devflow/tool-devflow/src/types.ts)
+
 <a id="devflowtransition--log-only"></a>
 
 #### `devflow/transition` — log-only
@@ -409,7 +423,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'devflow/transition': DevflowTransitionData
 ```
 
-来源：[`packages/devflow/tool-devflow/src/types.ts:27`](../packages/devflow/tool-devflow/src/types.ts)
+来源：[`packages/devflow/tool-devflow/src/types.ts:33`](../packages/devflow/tool-devflow/src/types.ts)
 
 
 ### `feedback/*`
