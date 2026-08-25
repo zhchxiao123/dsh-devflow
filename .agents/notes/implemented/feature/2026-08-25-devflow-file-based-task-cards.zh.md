@@ -29,4 +29,4 @@ journal 是权威、frontmatter 是投影：读取回放 journal（`foldJournal`
 
 ## Consequences
 
-人可以手改卡片，Provider 以 journal 收敛而非信任编辑——换来了可审计性，代价是每张卡必须有 journal 文件，且 fail-loud 读取会让畸形 journal 阻塞该卡直到修复。读写拆分意味着本切片无法移动卡片；在写路径切片落地前，消费者看到的是只读缝。
+人可以手改卡片，Provider 以 journal 收敛而非信任编辑——换来了可审计性，代价是每张卡必须有 journal 文件，且 fail-loud 读取会让畸形 journal 阻塞该卡直到修复。把所有拒绝放进 executor（CAS、边、打回理由、门禁否决）换来了无法绕过的强制执行，代价是每次移动都要经过 waterfall 分发。驱动器的单执行体范围换来了尽早贯通的端到端流水线，同时推迟了按卡宿主 agent；在那之前缺少 devflow 工具的被驱动子代理只能汇报，卡片原地不动。

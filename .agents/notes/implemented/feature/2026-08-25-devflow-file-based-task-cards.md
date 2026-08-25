@@ -29,4 +29,4 @@ The write path commits at the journal append: `transition` runs revision CAS, ed
 
 ## Consequences
 
-Humans can hand-edit cards and the provider converges on the journal instead of trusting the edit — bought auditability, cost a mandatory journal file per card and fail-loud reads that make a malformed journal block that card until repaired. The read/write split means this slice cannot move a card; consumers see a read-only seam until the write-path slice lands.
+Humans can hand-edit cards and the provider converges on the journal instead of trusting the edit — bought auditability, cost a mandatory journal file per card and fail-loud reads that make a malformed journal block that card until repaired. Putting every rejection in the executor (CAS, edges, rework reasons, gate vetoes) bought bypass-proof enforcement at the cost of the waterfall dispatch on every move. The driver's single-executor scope bought an early end-to-end pipeline while deferring per-card host agents; until then a driven child that lacks the devflow tools can only report, leaving its card in place.
