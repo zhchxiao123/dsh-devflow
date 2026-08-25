@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/devflow.md
-devflow.md: 33f3679fd06ce5a06c04cf72681c9ceb2afbba2a
-devflow.zh.md: a68c8faa8fd3df88534b1787671ea6a02eb0fd94
+devflow.md: e21102e83f73118273ae83975f211ef8d5c2aa65
+devflow.zh.md: db21fe61a37f11a932b3d8a6bd403621cac6e9e5

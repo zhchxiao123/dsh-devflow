@@ -718,6 +718,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'card, artifact path, expected revision, and actor.' }],
         returns: 'the outcome; domain rejections resolve with `ok: false`.',
       },
+      {
+        signature: '@Remote(\'list\') remoteExportList(filter?: CardFilter): Promise<DevCard[]>',
+        description: 'Remote face of list; the decorator cannot mark the abstract member, so this concrete adapter carries the identical contract.',
+        parameters: [{ name: 'filter', description: 'optional narrowing; omitted lists every card.' }],
+        returns: 'cards ordered by id.',
+      },
+      {
+        signature: '@Remote(\'read\') remoteExportRead(id: DevflowCardId): Promise<DevCard>',
+        description: 'Remote face of read; the decorator cannot mark the abstract member, so this concrete adapter carries the identical contract.',
+        parameters: [{ name: 'id', description: 'the card id (its directory name).' }],
+        returns: 'the card with journal-derived current state.',
+      },
     ],
   },
   {

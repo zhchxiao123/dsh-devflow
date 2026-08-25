@@ -162,6 +162,22 @@ abstract claim(id: DevflowCardId, owner: DevActor, options?: ClaimOptions): Prom
  * @returns the outcome; domain rejections resolve with `ok: false`.
  */
 abstract attachArtifact(request: ArtifactRequest): Promise<ArtifactResult>
+
+/**
+ * Remote face of {@link list}; the decorator cannot mark the abstract
+ * member, so this concrete adapter carries the identical contract.
+ * @param filter - optional narrowing; omitted lists every card.
+ * @returns cards ordered by id.
+ */
+@Remote('list') remoteExportList(filter?: CardFilter): Promise<DevCard[]>
+
+/**
+ * Remote face of {@link read}; the decorator cannot mark the abstract
+ * member, so this concrete adapter carries the identical contract.
+ * @param id - the card id (its directory name).
+ * @returns the card with journal-derived current state.
+ */
+@Remote('read') remoteExportRead(id: DevflowCardId): Promise<DevCard>
 ```
 
 Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)
@@ -186,7 +202,7 @@ A card settled at a new location after a committed transition.
 'devflow/stage-changed'(card: DevCard, from: CardLocation): void
 ```
 
-Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)
+Source: [`packages/devflow/devflow/src/types.ts`](../../packages/devflow/devflow/src/types.ts)
 
 <a id="devflowtransition--waterfall"></a>
 
@@ -207,5 +223,5 @@ Single-decision transition pipeline. The store dispatches this after the revisio
 'devflow/transition'(attempt: TransitionAttempt, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
 ```
 
-Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)
+Source: [`packages/devflow/devflow/src/types.ts`](../../packages/devflow/devflow/src/types.ts)
 <!-- END GENERATED cordis-surface -->

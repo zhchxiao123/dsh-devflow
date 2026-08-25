@@ -13,14 +13,11 @@ import type {
   ArtifactRequest,
   ArtifactResult,
   CardFilter,
-  CardLocation,
   ClaimOptions,
   ClaimResult,
   DevActor,
   DevCard,
   DevflowCardId,
-  TransitionAttempt,
-  TransitionDecision,
   TransitionRequest,
   TransitionResult,
   TransitionSpec,
@@ -34,26 +31,6 @@ export type { JournalFoldState } from './journal.ts'
 declare module '@deepseek-ai/cordis' {
   interface Context {
     devflow: DevflowStore
-  }
-
-  interface Events {
-    /**
-     * Single-decision transition pipeline. The store dispatches this after the
-     * revision and edge checks and before the journal commit; a policy
-     * listener that owns the decision returns `{ allowed: false, reason }`
-     * without calling `next()`, while an observing listener must delegate.
-     * @param attempt - the resolved transition about to commit, including its departure location.
-     * @param next - delegate to the remaining listeners, finally `{ allowed: true }`.
-     * @mode waterfall
-     */
-    'devflow/transition'(attempt: TransitionAttempt, next: () => Promise<TransitionDecision>): Promise<TransitionDecision>
-    /**
-     * A card settled at a new location after a committed transition.
-     * @mode emit
-     * @param card - the card after the move, `stageRevision` already advanced.
-     * @param from - the location the card departed.
-     */
-    'devflow/stage-changed'(card: DevCard, from: CardLocation): void
   }
 }
 
