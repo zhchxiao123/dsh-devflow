@@ -366,11 +366,18 @@ class ClientRemoteService extends Service implements TypertClientRemote {
     const endpoint = endpointOf(descriptor)
     if (!token.active) return withdrawn(endpoint)
     const expected = descriptor.parameters.length - (projection?.parameterIndex === undefined ? 0 : 1)
+    // Trailing undefined-accepting parameters may be omitted, matching the
+    // generated `param?:` call face; their codecs admit undefined and an
+    // undefined value is dropped from the wire args below.
+    const callerParameters = descriptor.parameters.filter((_, index) => index !== projection?.parameterIndex)
+    let required = expected
+    while (required > 0 && callerParameters[required - 1]?.acceptsUndefined === true) required -= 1
     const hasCallerSignal = descriptor.cancellation !== undefined && values.length === expected + 1
-    if (values.length !== expected && !hasCallerSignal) {
+    if ((values.length < required || values.length > expected) && !hasCallerSignal) {
+      const range = required === expected ? String(expected) : `${String(required)} to ${String(expected)}`
       const contract = descriptor.cancellation === undefined
-        ? `${String(expected)} argument(s)`
-        : `${String(expected)} business argument(s) plus an optional AbortSignal`
+        ? `${range} argument(s)`
+        : `${range} business argument(s) plus an optional AbortSignal`
       throw new Error(
         `client api: ${endpoint} expected ${contract}, got ${String(values.length)}`,
       )

@@ -264,6 +264,23 @@ describe('Client Typert API', () => {
     await dispose()
   })
 
+  it('accepts an omitted trailing undefined-accepting parameter, matching the generated optional call face', async () => {
+    const call = vi.fn<ConnectionHandle['rpc']['call']>().mockResolvedValue({ ok: true, value: undefined })
+    const ctx = await bench(call)
+    const dispose = await ctx.remote.$mount({
+      package: '@fixture/maybe',
+      descriptors: [maybeDescriptor()],
+    })
+
+    const maybe = ctx.remote.probe.maybe as unknown as (...values: unknown[]) => Promise<RemoteResult<unknown>>
+    await expect(maybe()).resolves.toStrictEqual({ ok: true, value: undefined })
+    expect(call).toHaveBeenCalledWith('/api', 'probe/maybe', { args: {} }, expect.any(AbortSignal))
+    // Extra arguments beyond the declared parameters still fail loudly.
+    await expect(maybe(undefined, 'extra')).rejects.toThrow('probe/maybe expected 0 to 1 argument(s), got 2')
+
+    await dispose()
+  })
+
   it('projects one direct lookup descriptor onto an Agent-scoped alias', async () => {
     const call = vi.fn<ConnectionHandle['rpc']['call']>()
       .mockResolvedValue({ ok: true, value: { ref: 'goal-2' } })
