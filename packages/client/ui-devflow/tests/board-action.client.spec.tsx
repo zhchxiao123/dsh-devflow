@@ -214,8 +214,10 @@ describe('DevflowBoardAction', () => {
     expect(items[0]!.textContent).toContain('待开发')
     expect(items[0]!.textContent).toContain('原因:fast-tracked')
     expect(items[0]!.textContent).toContain('人工审批 · 人工 reviewer')
-    // Durations derive from consecutive timestamps (24h since the takeover).
-    expect(items[0]!.textContent).toContain('停留 24 小时')
+    // The dwell anchors at the stage boundary (entering designing on 08-02),
+    // so mid-stage artifact and takeover entries do not fragment it.
+    expect(items[0]!.textContent).toContain('停留 2 天')
+    expect(items[1]!.textContent).not.toContain('停留')
     expect(items[1]!.textContent).toContain('租约接管')
     expect(items[1]!.textContent).toContain('命令 devflow')
     expect(items[2]!.textContent).toContain('登记产物 artifacts/design.md')
@@ -279,6 +281,25 @@ describe('DevflowBoardAction', () => {
     const empty = screen.getByRole('region', { name: '卡片详情' })
     expect(empty.textContent).toContain('打回 0 次')
     expect(empty.textContent).not.toContain('卡龄')
+  })
+
+  it('leads a blocked card with the latest blocking reason', () => {
+    const parked = card({ id: '0001-parked', stage: 'blocked', blockedFrom: 'developing' })
+    renderBoard([parked], {
+      id: parked.id,
+      card: parked,
+      entries: [
+        { rev: 1, at: 't1', type: 'created', by: { kind: 'human' } },
+        { rev: 2, at: 't2', type: 'transition', from: 'draft', to: 'blocked', reason: 'first stall' },
+        { rev: 3, at: 't3', type: 'transition', from: 'blocked', to: 'draft' },
+        { rev: 4, at: 't4', type: 'transition', from: 'draft', to: 'blocked', reason: 'awaiting upstream fix' },
+      ],
+      holder: undefined,
+      openableSessions: [],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+    const detail = screen.getByRole('region', { name: '卡片详情' })
+    expect(detail.textContent).toContain('受阻原因:awaiting upstream fix')
   })
 
   it('counts rework moves in the derived summary', () => {

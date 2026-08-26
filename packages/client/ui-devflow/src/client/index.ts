@@ -36,8 +36,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 }
 
 export type { DevflowBoardActionProps, DevflowBoardInjected } from './DevflowBoardAction.tsx'
-export { createBoardSource } from './board.ts'
-export type { DevflowBoardSnapshot, DevflowBoardSource } from './board.ts'
+export { createBoardSource, createDetailSource } from './board.ts'
+export type { DevflowBoardSnapshot, DevflowBoardSource, DevflowDetailSnapshot, DevflowDetailSource } from './board.ts'
 
 /**
  * Required services for locale registration, the Remote fetch, and the
@@ -57,12 +57,17 @@ export function apply(ctx: ClientContext): void {
   const board = createBoardSource()
   const detail = createDetailSource()
   const currentSession = (): string | undefined => ctx.sessions.list.getSnapshot().current
-  const closeCardDetail = (): void => { detail.set(CLOSED_DETAIL) }
-  const loadDetail = async (id: DevflowCardId): Promise<void> => {
+  // Every fetch carries the epoch it belongs to, so an out-of-order
+  // settlement — even for the same card id — can never clobber a newer one.
+  let detailEpoch = 0
+  const closeCardDetail = (): void => {
+    detailEpoch += 1
+    detail.set(CLOSED_DETAIL)
+  }
+  const loadDetail = async (id: DevflowCardId, epoch: number): Promise<void> => {
     try {
       const result = await ctx.remote.devflow.detail(id, currentSession())
-      // A stale settlement (the detail moved on meanwhile) must not clobber it.
-      if (detail.getSnapshot().id !== id) return
+      if (epoch !== detailEpoch) return
       if (!result.ok) {
         closeCardDetail()
         return
@@ -82,19 +87,24 @@ export function apply(ctx: ClientContext): void {
       })
     } catch {
       // A missing card or a transient wire failure closes back to the list.
-      if (detail.getSnapshot().id === id) closeCardDetail()
+      if (epoch === detailEpoch) closeCardDetail()
     }
   }
   const openCardDetail = (id: DevflowCardId): void => {
+    detailEpoch += 1
     detail.set({ ...CLOSED_DETAIL, id })
-    void loadDetail(id)
+    void loadDetail(id, detailEpoch)
   }
   const openSession = (id: string): void => { ctx.sessions.open(id as SessionId) }
   const refresh = async (): Promise<void> => {
     // The open detail rides every board refresh, so an event-driven refetch
-    // updates both views from the same trigger.
+    // updates both views from the same trigger. It advances the epoch: the
+    // refetch supersedes any fetch still in flight.
     const openId = detail.getSnapshot().id
-    if (openId !== undefined) void loadDetail(openId)
+    if (openId !== undefined) {
+      detailEpoch += 1
+      void loadDetail(openId, detailEpoch)
+    }
     try {
       const result = await ctx.remote.devflow.list(undefined, currentSession())
       board.set({ cards: result.ok ? result.value : undefined })

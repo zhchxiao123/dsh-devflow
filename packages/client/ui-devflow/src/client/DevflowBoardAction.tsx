@@ -179,9 +179,14 @@ function CardTimeline({ entries, openable, openSession, t }: {
     <ul className={css.timeline} aria-label={t('detail.timeline')}>
       {entries.map((entry, index) => {
         const at = parseAt(entry.at)
-        const previousEntry = index === 0 ? undefined : entries.at(index - 1)
-        const previous = previousEntry === undefined ? undefined : parseAt(previousEntry.at)
-        const stayed = at !== undefined && previous !== undefined && at > previous ? at - previous : undefined
+        // A transition ends a stay in `entry.from`, which began at the nearest
+        // earlier stage boundary (created or transition) — artifact and claim
+        // entries mid-stage do not fragment the dwell.
+        const boundary = entry.type === 'transition'
+          ? entries.slice(0, index).findLast(candidate => candidate.type === 'created' || candidate.type === 'transition')
+          : undefined
+        const entered = boundary === undefined ? undefined : parseAt(boundary.at)
+        const stayed = at !== undefined && entered !== undefined && at > entered ? at - entered : undefined
         const actor = entry.by
         return (
           <li key={entry.rev} className={css.timelineEntry}>
@@ -251,6 +256,14 @@ function CardDetail({ card, entries, holder, openable, openSession, t }: {
   t: TranslateNS<typeof NS>
 }) {
   const progress = stageProgress(card)
+  // A blocked card leads with why it stopped: the reason of the latest move
+  // into `blocked`, when the journal recorded one.
+  const blockedReason = card.stage !== 'blocked' || entries === undefined
+    ? undefined
+    : entries.findLast(
+      (entry): entry is Extract<DevflowJournalEntry, { type: 'transition' }> =>
+        entry.type === 'transition' && entry.to === 'blocked' && entry.reason !== undefined,
+    )?.reason
   return (
     <div className={css.detail}>
       <div className={css.detailTitle}>{card.title}</div>
@@ -262,6 +275,9 @@ function CardDetail({ card, entries, holder, openable, openSession, t }: {
         </span>
         <span className={css.revision}>{t('row.revision', { revision: card.stageRevision })}</span>
       </div>
+      {blockedReason === undefined ? null : (
+        <div className={css.blockedReason}>{t('detail.blockedReason', { reason: blockedReason })}</div>
+      )}
       <ol className={css.pipeline} aria-hidden>
         {STAGE_ORDER.map((stage, index) => (
           <li

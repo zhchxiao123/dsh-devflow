@@ -256,8 +256,11 @@ export interface ClaimHolder {
  * unclaimed).
  */
 export interface DevCardDetail {
+  /** The card's read value, consistent with `entries` (same last revision). */
   card: DevCard
+  /** The complete decoded journal, oldest first. */
   entries: DevflowJournalEntry[]
+  /** The current lease holder; absent while the card is unclaimed. */
   holder?: ClaimHolder
 }
 

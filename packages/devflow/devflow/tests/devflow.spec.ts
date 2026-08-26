@@ -264,6 +264,33 @@ describe('DevflowStore service registration', () => {
     const root = join('/workspaces/alpha', '.devflow')
     expect(seenRoots).toEqual([root, root, root])
 
+    // A transition landing between the card read and the journal read tears
+    // the aggregate; the adapter re-reads once so both sides agree.
+    let readCalls = 0
+    class TearingStore extends StubStore {
+      override read(id: DevflowCardId): Promise<DevCard> {
+        readCalls += 1
+        return Promise.resolve({
+          id, root: '/r', title: 'T', stage: 'designing',
+          stageRevision: readCalls === 1 ? 1 : 2,
+          body: '', path: 'p', artifacts: [],
+        })
+      }
+
+      override history(): Promise<DevflowJournalEntry[]> {
+        return Promise.resolve([
+          { rev: 1, at: 't1', type: 'created', by: { kind: 'human' } },
+          { rev: 2, at: 't2', type: 'transition', from: 'draft', to: 'designing' },
+        ])
+      }
+    }
+    const torn = new Context()
+    await torn.plugin(TearingStore).await()
+    const settled = await (torn.get('devflow') as TearingStore).remoteExportDetail(DevflowCardId('0001-a'))
+    expect(readCalls).toBe(2)
+    expect(settled.card.stageRevision).toBe(2)
+    expect(settled.entries).toHaveLength(2)
+
     // Unclaimed cards omit the holder key entirely (exact wire JSON).
     class UnclaimedStore extends DetailStore {
       override holder(): Promise<ClaimHolder | undefined> {

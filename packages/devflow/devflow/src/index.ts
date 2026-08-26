@@ -198,11 +198,18 @@ export abstract class DevflowStore extends TypertRemoteService {
   @Remote('detail')
   async remoteExportDetail(id: DevflowCardId, sessionId?: string): Promise<DevCardDetail> {
     const root = await this.sessionRoot(sessionId)
-    const [card, entries, holder] = await Promise.all([
-      this.read(id, root),
-      this.history(id, root),
-      this.holder(id, root),
-    ])
+    // The card and its journal are two reads of one file; a transition landing
+    // between them would tear the aggregate (revisions are contiguous from 1,
+    // so the last entry's rev must equal the card's). One re-read absorbs the
+    // race; a still-moving card ships its newest pair and the next forwarded
+    // event refetches anyway.
+    let card = await this.read(id, root)
+    let entries = await this.history(id, root)
+    if (entries.at(-1)?.rev !== card.stageRevision) {
+      card = await this.read(id, root)
+      entries = await this.history(id, root)
+    }
+    const holder = await this.holder(id, root)
     return { card, entries, ...holder === undefined ? {} : { holder } }
   }
 
