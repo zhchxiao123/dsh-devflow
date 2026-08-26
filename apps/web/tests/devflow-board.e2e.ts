@@ -38,7 +38,10 @@ describe.skipIf(MODE === 'record')('web e2e: devflow board across workspaces', (
     const workspace = join(base, name)
     const cardDir = join(workspace, '.devflow', 'tasks', cardId)
     await mkdir(cardDir, { recursive: true })
-    await writeFile(join(cardDir, 'card.md'), `---\ntitle: ${cardTitle}\n---\nBody.\n`)
+    await writeFile(
+      join(cardDir, 'card.md'),
+      `---\ntitle: ${cardTitle}\n---\n\n## Requirement heading\n\nShip the ${name} slice.\n\n- [ ] acceptance one\n`,
+    )
     await writeFile(join(cardDir, 'journal.jsonl'), '{"rev":1,"at":"2026-08-26T00:00:00Z","type":"created","by":{"kind":"human"}}\n')
     return workspace
   }
@@ -152,6 +155,37 @@ describe.skipIf(MODE === 'record')('web e2e: devflow board across workspaces', (
     await input.fill(`/devflow move ${cardId} designing`)
     await input.press('Enter')
     await expect.poll(() => boardRowText(), { timeout: 15_000 }).toContain('designing')
+
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  }, 60_000)
+
+  it('opens a read-only card detail from its row and keeps it live across a move', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-devflow-detail'))
+    // Still on the second session with its board open at the list; entering
+    // the detail renders the requirement Markdown fetched through the read face.
+    const board = page.getByRole('list', { name: BOARD_ARIA })
+    await board.getByRole('listitem').first().getByRole('button').click()
+    const detail = page.getByRole('region', { name: 'Card detail' })
+    await detail.waitFor({ timeout: 10_000 })
+    await page.getByRole('heading', { name: 'Requirement heading' }).waitFor({ timeout: 10_000 })
+    expect(await detail.textContent()).toContain('acceptance one')
+    expect(await detail.textContent()).toContain('No artifacts yet')
+
+    // The open detail follows a command-plane move live: the current pipeline
+    // stage advances from designing (the previous test's move) to ready.
+    const current = detail.locator('[class*="pipelineStage"][data-current]')
+    await expect.poll(() => current.textContent()).toBe('designing')
+    const cardId = /0001-(?:alpha|beta)-card/.exec(await detail.textContent() ?? '')?.[0]
+    if (cardId === undefined) throw new Error('no card id in the open detail')
+    const input = page.locator('textarea').first()
+    await input.fill(`/devflow move ${cardId} ready`)
+    await input.press('Enter')
+    await expect.poll(() => current.textContent(), { timeout: 15_000 }).toBe('ready')
+
+    // Back returns to the list without closing the panel.
+    await page.getByRole('button', { name: 'Back to board' }).click()
+    await board.getByRole('listitem').first().waitFor({ timeout: 10_000 })
 
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

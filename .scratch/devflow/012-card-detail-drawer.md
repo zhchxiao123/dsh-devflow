@@ -1,6 +1,7 @@
 ---
 title: 'devflow 详情抽屉:点击看板行进入只读需求书视图'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-26
 prd: .agents/prd/2026-08-26-devflow-card-detail-view.md
 ---
@@ -27,3 +28,9 @@ PRD:`.agents/prd/2026-08-26-devflow-card-detail-view.md`
 ## Blocked by
 
 None - can start immediately
+
+## Resolution
+
+Shipped on branch worktree-devflow-prd. Board rows became opener buttons; the panel gained a second, widened state that swaps the list for the clicked card's read-only detail: identity line, an enlarged pipeline naming every stage (blocked origin marked), the requirement Markdown rendered through the ALREADY-EXISTING shared `MarkdownText` primitive from ui-primitives (no extraction needed — the prefactor turned out to be free; GFM checklist checkboxes arrive disabled), the artifact list with an explicit empty label, and the card file path. The plugin owns a `detail` observable (closed/loading/loaded) beside the board source and injects `openCardDetail`/`closeCardDetail`; each open fetches once through the existing Remote `read(id, sessionId)` (zero seam/wire change, no client path capability), the open detail rides every event-driven board refresh, a stale settlement never clobbers a newer open (id-compare guards open/close/reopen races), a failed or rejected fetch closes back to the list, a session switch closes the detail, and Esc/outside/collapse close the whole popover with focus return.
+
+Verified: jsdom component suite (row click intent, loaded detail rendering with disabled checklist, loading placeholder, empty artifacts + empty body, back intent, per-row single-opener read-only assertion) + browser-half plugin suite (session-scoped read argument, event-driven detail refetch, stop after close, session-switch close, stale-settlement and late-rejection guards, fetch-failure close) + the real-browser e2e increment (open detail from a row, requirement heading and checklist visible, `/devflow move` advances the open detail's current pipeline stage live, back returns to the list). Per-file coverage 100% on the package, typecheck, lint, doc-sync, build all green.

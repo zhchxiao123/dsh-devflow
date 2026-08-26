@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { DevflowCardId } from '@deepseek-ai/dsh-devflow'
@@ -7,7 +7,7 @@ import type { DevCard } from '@deepseek-ai/dsh-devflow/client'
 import { DevflowBoardAction, type DevflowBoardActionProps } from '../src/client/DevflowBoardAction.tsx'
 // Type-only: pulls the plugin's LocaleNamespaceMap merge into this program.
 import type {} from '../src/client/index.ts'
-import { createBoardSource } from '../src/client/board.ts'
+import { createBoardSource, createDetailSource, type DevflowDetailSnapshot } from '../src/client/board.ts'
 import { zh } from '../src/client/locales.ts'
 
 afterEach(() => {
@@ -30,14 +30,26 @@ function card(over: Omit<Partial<DevCard>, 'id'> & { id: string }): DevCard {
   }
 }
 
-function renderBoard(cards: DevCard[] | undefined) {
+function renderBoard(
+  cards: DevCard[] | undefined,
+  detail: DevflowDetailSnapshot = { id: undefined, card: undefined },
+) {
   const board = createBoardSource()
   board.set({ cards })
+  const detailSource = createDetailSource()
+  detailSource.set(detail)
   function useDevflowBoard<T>(select: (snapshot: { cards: DevCard[] | undefined }) => T): T {
     return select(board.getSnapshot())
   }
-  const props = { useDevflowBoard, t } as unknown as DevflowBoardActionProps
-  return render(<DevflowBoardAction {...props} />)
+  function useDevflowDetail<T>(select: (snapshot: DevflowDetailSnapshot) => T): T {
+    return select(detailSource.getSnapshot())
+  }
+  const openCardDetail = vi.fn()
+  const closeCardDetail = vi.fn()
+  const props = {
+    useDevflowBoard, useDevflowDetail, openCardDetail, closeCardDetail, t,
+  } as unknown as DevflowBoardActionProps
+  return { ...render(<DevflowBoardAction {...props} />), openCardDetail, closeCardDetail }
 }
 
 describe('DevflowBoardAction', () => {
@@ -78,8 +90,70 @@ describe('DevflowBoardAction', () => {
     expect(rows[4]!.textContent).toContain('方案设计')
     expect(rows[5]!.textContent).toContain('0002-later')
     expect(rows[5]!.textContent).toContain('已完成')
-    // Read-only: rows carry no buttons or inputs.
-    expect(board.querySelectorAll('button, input')).toHaveLength(0)
+    // Each row is exactly one detail-opening button; no other controls or inputs.
+    expect(board.querySelectorAll('button')).toHaveLength(6)
+    expect(board.querySelectorAll('input')).toHaveLength(0)
+  })
+
+  it('opens a card\'s detail from its row', () => {
+    const { openCardDetail } = renderBoard([card({ id: '0001-a' })])
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+    const board = screen.getByRole('list', { name: '研发流程看板' })
+    fireEvent.click(board.querySelector('li button')!)
+    expect(openCardDetail).toHaveBeenCalledWith('0001-a')
+  })
+
+  it('renders the loaded detail as a read-only requirement sheet and returns to the list', () => {
+    const opened = card({
+      id: '0001-rich',
+      title: 'Rich card',
+      stage: 'blocked',
+      blockedFrom: 'reviewing',
+      stageRevision: 6,
+      body: '## Goal\nShip it.\n\n- [ ] first check\n- [x] second check',
+      artifacts: ['artifacts/design.md', 'artifacts/review.md'],
+      path: '/ws/.devflow/tasks/0001-rich/card.md',
+    })
+    const { closeCardDetail } = renderBoard([opened], { id: opened.id, card: opened })
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+
+    // Detail replaces the list inside the same panel.
+    expect(screen.queryByRole('list', { name: '研发流程看板' })).toBeNull()
+    const detail = screen.getByRole('region', { name: '卡片详情' })
+    expect(detail.textContent).toContain('Rich card')
+    expect(detail.textContent).toContain('0001-rich')
+    expect(detail.textContent).toContain('rev 6')
+    // The Markdown body renders as a document, its checklist read-only.
+    expect(screen.getByRole('heading', { name: 'Goal' })).toBeTruthy()
+    const boxes = detail.querySelectorAll('input[type="checkbox"]')
+    expect(boxes).toHaveLength(2)
+    for (const box of boxes) expect((box as HTMLInputElement).disabled).toBe(true)
+    // The enlarged pipeline names every stage and marks the blocked origin.
+    expect(detail.textContent).toContain('受阻')
+    expect(detail.textContent).toContain('评审')
+    // Artifacts and the card file path are listed.
+    expect(detail.textContent).toContain('artifacts/design.md')
+    expect(detail.textContent).toContain('artifacts/review.md')
+    expect(detail.textContent).toContain('/ws/.devflow/tasks/0001-rich/card.md')
+    // Read-only: the back control is the only button besides the collapse one.
+    fireEvent.click(screen.getByRole('button', { name: '返回列表' }))
+    expect(closeCardDetail).toHaveBeenCalled()
+  })
+
+  it('shows a loading placeholder while the detail fetch is in flight', () => {
+    const only = card({ id: '0001-a' })
+    renderBoard([only], { id: only.id, card: undefined })
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+    expect(screen.getByRole('region', { name: '卡片详情' }).textContent).toContain('加载中')
+  })
+
+  it('lists no artifacts with the explicit empty label and skips an empty body', () => {
+    const only = card({ id: '0001-a', body: '', artifacts: [] })
+    renderBoard([only], { id: only.id, card: only })
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+    const detail = screen.getByRole('region', { name: '卡片详情' })
+    expect(detail.textContent).toContain('暂无产物')
+    expect(detail.querySelectorAll('input')).toHaveLength(0)
   })
 
   it('labels a single active card with the singular pill copy', () => {

@@ -1,7 +1,10 @@
 /**
  * Devflow board plugin, browser half: contributes one control in the session
  * header's right-aligned utility cluster whose popover renders the workspace
- * task board read-only from the page's top-right corner. The board arrives through
+ * task board read-only from the page's top-right corner; clicking a row swaps
+ * the list for that card's read-only detail (requirement Markdown, named
+ * pipeline, artifacts), fetched per open through the existing Remote read
+ * face and refreshed with the board on every forwarded devflow event. The board arrives through
  * the Remote `devflow` namespace, scoped to the currently selected session —
  * the fetch sends only that session's id and the host resolves its workspace
  * to a devflow root, so switching sessions switches boards and no file path
@@ -13,9 +16,10 @@
  * card moves belong to the model tools and the `/devflow` intervention plane.
  */
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import type { DevflowCardId } from '@deepseek-ai/dsh-devflow/client'
 import { DevflowBoardAction } from './DevflowBoardAction.tsx'
 import type { DevflowBoardInjected } from './DevflowBoardAction.tsx'
-import { createBoardSource } from './board.ts'
+import { createBoardSource, createDetailSource } from './board.ts'
 import { en, NS, zh, type DevflowKey } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face.
@@ -50,8 +54,30 @@ export const inject = ['sessions', 'slots', 'locale', 'remote', 'remote.devflow'
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-devflow: dictionaries')
   const board = createBoardSource()
+  const detail = createDetailSource()
   const currentSession = (): string | undefined => ctx.sessions.list.getSnapshot().current
+  const closeCardDetail = (): void => { detail.set({ id: undefined, card: undefined }) }
+  const loadDetail = async (id: DevflowCardId): Promise<void> => {
+    try {
+      const result = await ctx.remote.devflow.read(id, currentSession())
+      // A stale settlement (the detail moved on meanwhile) must not clobber it.
+      if (detail.getSnapshot().id !== id) return
+      if (result.ok) detail.set({ id, card: result.value })
+      else closeCardDetail()
+    } catch {
+      // A missing card or a transient wire failure closes back to the list.
+      if (detail.getSnapshot().id === id) closeCardDetail()
+    }
+  }
+  const openCardDetail = (id: DevflowCardId): void => {
+    detail.set({ id, card: undefined })
+    void loadDetail(id)
+  }
   const refresh = async (): Promise<void> => {
+    // The open detail rides every board refresh, so an event-driven refetch
+    // updates both views from the same trigger.
+    const openId = detail.getSnapshot().id
+    if (openId !== undefined) void loadDetail(openId)
     try {
       const result = await ctx.remote.devflow.list(undefined, currentSession())
       board.set({ cards: result.ok ? result.value : undefined })
@@ -63,12 +89,14 @@ export function apply(ctx: ClientContext): void {
   }
   // The board is a view of the selected session's workspace; only a real
   // selection change refetches, because the list store publishes far more
-  // often than the selection moves.
+  // often than the selection moves. An open detail belongs to the old
+  // workspace and closes.
   let watched = currentSession()
   ctx.effect(() => ctx.sessions.list.subscribe(() => {
     const next = currentSession()
     if (next === watched) return
     watched = next
+    closeCardDetail()
     void refresh()
   }), 'ui-devflow: session scope refresh')
   ctx.effect(() => ctx.remote.$on('devflow/stage-changed', () => { void refresh() }), 'ui-devflow: board refresh')
@@ -87,7 +115,11 @@ export function apply(ctx: ClientContext): void {
       // the board reads before the session-log control (default order 0).
       order: -10,
       locale: NS,
-      inject: (): DevflowBoardInjected => ({ hooks: { devflowBoard: board } }),
+      inject: (): DevflowBoardInjected => ({
+        hooks: { devflowBoard: board, devflowDetail: detail },
+        openCardDetail,
+        closeCardDetail,
+      }),
     }, DevflowBoardAction),
   )
 }

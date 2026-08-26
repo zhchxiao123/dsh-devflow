@@ -22,6 +22,12 @@ export const zh = {
   'stage.blocked': '受阻',
   'row.revision': 'rev {revision}',
   'row.blockedFrom': '来自 {stage}',
+  'row.open': '查看 {id} 详情',
+  'detail.aria': '卡片详情',
+  'detail.back': '返回列表',
+  'detail.loading': '加载中…',
+  'detail.artifacts': '阶段产物',
+  'detail.artifacts.none': '暂无产物',
 } as const
 
 /** Locale key set of the `devflow` namespace. */
@@ -46,4 +52,10 @@ export const en: Record<DevflowKey, string> = {
   'stage.blocked': 'blocked',
   'row.revision': 'rev {revision}',
   'row.blockedFrom': 'from {stage}',
+  'row.open': 'Open {id} detail',
+  'detail.aria': 'Card detail',
+  'detail.back': 'Back to board',
+  'detail.loading': 'Loading…',
+  'detail.artifacts': 'Artifacts',
+  'detail.artifacts.none': 'No artifacts yet',
 }

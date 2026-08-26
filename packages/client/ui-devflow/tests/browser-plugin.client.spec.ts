@@ -29,6 +29,8 @@ interface Bench {
   listCalls: number
   /** The session id argument of each Remote list fetch, in call order. */
   listSessions: (string | undefined)[]
+  /** The (card id, session id) argument pairs of each Remote read fetch. */
+  readCalls: [string, string | undefined][]
   listeners: { event: string; listener: () => void }[]
   /** Subscribers of the stubbed client sessions list store. */
   sessionSubscribers: (() => void)[]
@@ -44,6 +46,7 @@ async function bench(listResult: () => unknown): Promise<Bench> {
     fiber: undefined as never,
     listCalls: 0,
     listSessions: [],
+    readCalls: [],
     listeners: [],
     sessionSubscribers: [],
     setCurrentSession: (id) => {
@@ -76,6 +79,10 @@ async function bench(listResult: () => unknown): Promise<Bench> {
       state.listCalls += 1
       state.listSessions.push(sessionId)
       return Promise.resolve(listResult())
+    },
+    read: (id: string, sessionId?: string) => {
+      state.readCalls.push([id, sessionId])
+      return Promise.resolve({ ok: true, value: { id, title: `Card ${id}` } })
     },
   }
   ctx.provide('remote', {
@@ -156,6 +163,80 @@ describe('ui-devflow browser half', () => {
     state.listeners[0]!.listener()
     expect(state.listCalls).toBe(2)
     await state.fiber.dispose()
+  })
+
+  it('fetches an opened detail session-scoped, refreshes it per event, and closes it on session switch', async () => {
+    const state = await bench(() => ({ ok: true, value: [] }))
+    const entry = state.ctx.slots
+      .entries('conversation.session.header.utilities')
+      .find(candidate => candidate.options.id === 'devflow-board')
+    const seat = (entry?.inject as (() => DevflowBoardInjected) | undefined)?.()
+    if (seat === undefined) throw new Error('missing board seat')
+
+    seat.openCardDetail('0001-a' as never)
+    expect(seat.hooks.devflowDetail.getSnapshot().id).toBe('0001-a')
+    await Promise.resolve()
+    expect(state.readCalls).toEqual([['0001-a', 'ses-one']])
+    await Promise.resolve()
+    expect(seat.hooks.devflowDetail.getSnapshot().card).toMatchObject({ id: '0001-a' })
+
+    // A forwarded devflow event refetches the open detail with the board.
+    state.listeners[0]!.listener()
+    await Promise.resolve()
+    expect(state.readCalls).toHaveLength(2)
+
+    // Back to the list stops the event-driven detail refetch.
+    seat.closeCardDetail()
+    state.listeners[0]!.listener()
+    await Promise.resolve()
+    expect(state.readCalls).toHaveLength(2)
+
+    // A session switch closes an open detail: the card belongs to the old workspace.
+    seat.openCardDetail('0002-b' as never)
+    state.setCurrentSession('ses-two')
+    expect(seat.hooks.devflowDetail.getSnapshot().id).toBeUndefined()
+
+    // A settlement arriving after the detail closed must not resurrect it.
+    seat.openCardDetail('0003-c' as never)
+    seat.closeCardDetail()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(seat.hooks.devflowDetail.getSnapshot().id).toBeUndefined()
+  })
+
+  it('closes the detail when its fetch fails or rejects', async () => {
+    let mode: 'error' | 'throw' = 'error'
+    const state = await bench(() => ({ ok: true, value: [] }))
+    const entry = state.ctx.slots
+      .entries('conversation.session.header.utilities')
+      .find(candidate => candidate.options.id === 'devflow-board')
+    const seat = (entry?.inject as (() => DevflowBoardInjected) | undefined)?.()
+    if (seat === undefined) throw new Error('missing board seat')
+    const namespace = state.ctx.get('remote.devflow') as { read: (id: string, sessionId?: string) => Promise<unknown> }
+    namespace.read = () => {
+      if (mode === 'throw') throw new Error('wire down')
+      return Promise.resolve({ ok: false, error: { code: 'internal', message: 'absent' } })
+    }
+
+    seat.openCardDetail('0001-a' as never)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(seat.hooks.devflowDetail.getSnapshot().id).toBeUndefined()
+
+    mode = 'throw'
+    seat.openCardDetail('0001-a' as never)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(seat.hooks.devflowDetail.getSnapshot().id).toBeUndefined()
+
+    // A rejection landing after another card opened must not close IT.
+    namespace.read = () => Promise.reject(new Error('late failure'))
+    seat.openCardDetail('0001-a' as never)
+    namespace.read = (id: string) => Promise.resolve({ ok: true, value: { id } })
+    seat.openCardDetail('0002-b' as never)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(seat.hooks.devflowDetail.getSnapshot().id).toBe('0002-b')
   })
 
   it('registers both dictionaries under its own namespace and releases them with the fiber', async () => {
