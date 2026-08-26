@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>设计方案 — 基于文件的研发状态流转（dsh 插件实现）</title>
+  <style>
+    :root {
+      --ivory:    #FAF9F5;
+      --slate:    #141413;
+      --clay:     #D97757;
+      --oat:      #E3DACC;
+      --olive:    #788C5D;
+      --gray-150: #F0EEE6;
+      --gray-300: #D1CFC5;
+      --gray-500: #87867F;
+      --gray-700: #3D3D3A;
+      --white:    #FFFFFF;
+
+      --serif: ui-serif, Georgia, 'Songti SC', 'SimSun', serif;
+      --sans:  system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif;
+      --mono:  ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: var(--sans);
+      background: var(--ivory);
+      color: var(--gray-700);
+      line-height: 1.65;
+      padding: 56px 32px 120px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page { max-width: 1120px; margin: 0 auto; }
+
+    /* ---------- header ---------- */
+
+    header.page-head { margin-bottom: 48px; max-width: 860px; }
+
+    .eyebrow {
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gray-500);
+      margin-bottom: 12px;
+      font-family: var(--mono);
+    }
+
+    h1 {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 36px;
+      line-height: 1.2;
+      color: var(--slate);
+      margin-bottom: 18px;
+      letter-spacing: -0.01em;
+    }
+
+    .prompt-box {
+      background: var(--gray-150);
+      border: 1.5px solid var(--gray-300);
+      border-radius: 12px;
+      padding: 16px 20px;
+      font-size: 14.5px;
+      color: var(--gray-700);
+    }
+    .prompt-box .label {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--gray-500);
+      display: block;
+      margin-bottom: 6px;
+    }
+
+    /* ---------- section chrome ---------- */
+
+    section { margin-bottom: 64px; }
+
+    .sec-head {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      margin-bottom: 8px;
+    }
+    .sec-head .num {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--oat);
+      color: var(--slate);
+      padding: 3px 9px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+    .sec-head h2 {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 25px;
+      color: var(--slate);
+      letter-spacing: -0.01em;
+    }
+    .sec-intro {
+      font-size: 14.5px;
+      color: var(--gray-500);
+      max-width: 780px;
+      margin-bottom: 28px;
+    }
+    .sec-intro code, p code, td code, li code {
+      font-family: var(--mono);
+      font-size: 0.92em;
+      background: var(--gray-150);
+      border: 1px solid var(--gray-300);
+      border-radius: 4px;
+      padding: 0 4px;
+      color: var(--slate);
+    }
+
+    /* ---------- summary strip ---------- */
+
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 64px;
+    }
+    @media (max-width: 900px) { .summary { grid-template-columns: repeat(2, 1fr); } }
+    .summary .cell {
+      background: var(--white);
+      border: 1.5px solid var(--gray-300);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .summary .k {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--gray-500);
+      margin-bottom: 6px;
+    }
+    .summary .v {
+      font-size: 17px;
+      color: var(--slate);
+      font-weight: 600;
+    }
+    .summary .v.accent { color: var(--clay); }
+    .summary .sub { font-size: 12px; color: var(--gray-500); margin-top: 2px; }
+
+    /* ---------- generic tables ---------- */
+
+    .tbl {
+      border: 1.5px solid var(--gray-300);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--white);
+    }
+    .tbl table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    .tbl th {
+      background: var(--gray-150);
+      text-align: left;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--slate);
+      padding: 12px 16px;
+      border-bottom: 1.5px solid var(--gray-300);
+      font-weight: 600;
+    }
+    .tbl td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gray-150);
+      vertical-align: top;
+    }
+    .tbl tr:last-child td { border-bottom: none; }
+    .tbl tr.hl td { background: #FCF0E9; }
+
+    /* ---------- code blocks ---------- */
+
+    .codeblock {
+      background: var(--white);
+      border: 1.5px solid var(--gray-300);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 20px;
+    }
+    .codeblock .cb-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 16px;
+      background: var(--gray-150);
+      border-bottom: 1.5px solid var(--gray-300);
+      cursor: pointer;
+      user-select: none;
+    }
+    .codeblock .cb-title {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--slate);
+      font-weight: 600;
+    }
+    .codeblock .cb-toggle {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--gray-500);
+    }
+    .codeblock pre {
+      padding: 18px 20px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--gray-700);
+      tab-size: 2;
+    }
+    .codeblock.collapsed pre { display: none; }
+    .codeblock pre .cm { color: var(--gray-500); font-style: italic; }
+    .codeblock pre .kw { color: #8A3B1E; }
+    .codeblock pre .st { color: #4B5C39; }
+    .codeblock pre .hl { background: #FCF0E9; display: inline-block; width: 100%; }
+
+    /* ---------- state machine diagram ---------- */
+
+    .diagram {
+      background: var(--white);
+      border: 1.5px solid var(--gray-300);
+      border-radius: 12px;
+      padding: 28px;
+      overflow-x: auto;
+      margin-bottom: 16px;
+    }
+    .diagram svg { display: block; min-width: 860px; margin: 0 auto; }
+    .diagram text { font-family: var(--mono); }
+    .caption { font-size: 13px; color: var(--gray-500); margin-top: 12px; margin-bottom: 24px; }
+
+    .stage-node { cursor: pointer; }
+    .stage-node rect { transition: stroke 0.15s, fill 0.15s; }
+    .stage-node.active rect { fill: #FCF0E9; stroke: var(--clay); stroke-width: 2.5; }
+
+    /* ---------- seam cards ---------- */
+
+    .seam {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 900px) { .seam { grid-template-columns: 1fr; } }
+    .seam .card {
+      background: var(--white);
+      border: 1.5px solid var(--gray-300);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .seam .role {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--white);
+      background: var(--olive);
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+    }
+    .seam .card.def .role { background: var(--clay); }
+    .seam .card.cons .role { background: var(--gray-700); }
+    .seam .pkg {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--slate);
+      margin-bottom: 8px;
+    }
+    .seam .desc { font-size: 13px; color: var(--gray-500); }
+    .seam .desc code { font-size: 0.92em; }
+
+    /* ---------- UI mockups ---------- */
+
+    .mocks {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      gap: 28px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 900px) { .mocks { grid-template-columns: 1fr; } }
+    .mock {
+      background: var(--white);
+      border: 1.5px solid var(--gray-300);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .mock .mock-label {
+      padding: 12px 18px;
+      border-bottom: 1.5px solid var(--gray-300);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--gray-500);
+      background: var(--gray-150);
+    }
+    .mock .mock-body { padding: 20px; background: #FBFAF7; }
+
+    /* corner panel mock */
+    .chat-frame { position: relative; min-height: 300px; }
+    .corner-pill {
+      position: absolute; top: 0; right: 0;
+      display: inline-flex; align-items: center; gap: 7px;
+      background: var(--white); border: 1.5px solid var(--gray-300);
+      border-radius: 999px; padding: 5px 12px;
+      font-family: var(--mono); font-size: 11px; color: var(--slate);
+      box-shadow: 0 2px 8px rgba(20,20,19,0.08);
+    }
+    .corner-pill .dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--olive); }
+    .corner-pill .badge {
+      background: var(--clay); color: var(--white); font-weight: 600;
+      border-radius: 999px; padding: 1px 7px; font-size: 10px;
+    }
+    .corner-panel {
+      width: 300px; margin-left: auto;
+      background: var(--white); border: 1.5px solid var(--gray-300);
+      border-radius: 14px; overflow: hidden;
+      box-shadow: 0 6px 24px rgba(20,20,19,0.10);
+    }
+    .cp-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 14px; border-bottom: 1px solid var(--gray-150);
+    }
+    .cp-head .t { font-size: 12.5px; font-weight: 600; color: var(--slate); }
+    .cp-head .ops { font-family: var(--mono); font-size: 12px; color: var(--gray-500); }
+    .cp-group { padding: 6px 0; }
+    .cp-group + .cp-group { border-top: 1px solid var(--gray-150); }
+    .cp-row {
+      display: flex; align-items: center; gap: 9px;
+      padding: 7px 14px; font-size: 12px; color: var(--gray-700);
+    }
+    .cp-row .ic { width: 16px; text-align: center; font-size: 11px; color: var(--gray-500); flex-shrink: 0; }
+    .cp-row .k { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cp-row .v { font-family: var(--mono); font-size: 11px; color: var(--gray-500); }
+    .cp-row .v.plus { color: #4B5C39; font-weight: 600; }
+    .cp-row .v.stage { color: var(--clay); font-weight: 600; }
+    .cp-row .chev { color: var(--gray-300); font-size: 10px; }
+    .cp-row.action { background: #FCF0E9; }
+    .cp-row .abtn {
+      font-family: var(--mono); font-size: 10px; font-weight: 600;
+      border: 1px solid var(--clay); color: var(--clay); background: var(--white);
+      border-radius: 6px; padding: 2px 8px;
+    }
+    .cp-row .abtn.pri { background: var(--clay); color: var(--white); }
+    .cp-stagebar { padding: 2px 14px 8px 39px; }
+    .cp-foot {
+      padding: 9px 14px; border-top: 1px solid var(--gray-150);
+      font-size: 11.5px; color: var(--gray-500); display: flex; justify-content: space-between;
+    }
+    .mini-stages { display: flex; align-items: center; gap: 3px; }
+    .mini-stages i {
+      display: block; width: 22px; height: 5px; border-radius: 3px;
+      background: var(--gray-300); font-style: normal;
+    }
+    .mini-stages i.d { background: var(--olive); }
+    .mini-stages i.c { background: var(--clay); }
+
+    /* chat page mock */
+    .chat-mock { display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
+    .chat-msg { max-width: 82%; padding: 8px 12px; border-radius: 10px; line-height: 1.5; }
+    .chat-msg.user { align-self: flex-end; background: var(--oat); color: var(--slate); }
+    .chat-msg.agent { align-self: flex-start; background: var(--white); border: 1px solid var(--gray-300); color: var(--gray-700); }
+    .chat-toolcard {
+      align-self: flex-start; width: 88%;
+      border: 1px solid var(--gray-300); border-radius: 10px; background: var(--white);
+      font-family: var(--mono); font-size: 11px; color: var(--gray-500);
+      padding: 8px 12px;
+    }
+    .dock-strip {
+      margin-top: 8px;
+      border: 1.5px solid var(--clay);
+      background: #FCF0E9;
+      border-radius: 10px;
+      padding: 8px 12px;
+      display: flex; align-items: center; gap: 10px;
+      cursor: default;
+    }
+    .dock-strip .pill {
+      font-family: var(--mono); font-size: 10.5px; font-weight: 600;
+      background: var(--clay); color: var(--white);
+      border-radius: 6px; padding: 2px 7px;
+    }
+    .dock-strip .txt { font-size: 12px; color: var(--slate); flex: 1; }
+    .dock-strip .chev { font-size: 11px; color: var(--gray-500); }
+    .composer-mock {
+      margin-top: 6px; border: 1.5px solid var(--gray-300); border-radius: 10px;
+      background: var(--white); padding: 10px 12px; font-size: 12px; color: var(--gray-500);
+    }
+
+    /* popup mock */
+    .popup-mock { border: 1.5px solid var(--gray-300); border-radius: 12px; background: var(--white); overflow: hidden; }
+    .popup-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; border-bottom: 1.5px solid var(--gray-300);
+    }
+    .popup-head .t { font-weight: 600; font-size: 13.5px; color: var(--slate); }
+    .popup-head .x { font-family: var(--mono); color: var(--gray-500); font-size: 12px; }
+    .popup-tabs { display: flex; gap: 4px; padding: 10px 16px 0; }
+    .popup-tabs .tab {
+      font-size: 11.5px; font-family: var(--mono); padding: 4px 10px;
+      border-radius: 8px 8px 0 0; border: 1px solid var(--gray-300); border-bottom: none;
+      color: var(--gray-500); background: var(--gray-150);
+    }
+    .popup-tabs .tab.on { background: var(--white); color: var(--slate); font-weight: 600; border-color: var(--gray-300); }
+    .popup-card { border-top: 1px solid var(--gray-150); padding: 14px 16px; }
+    .popup-card .row1 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .popup-card .cid { font-family: var(--mono); font-size: 11px; color: var(--gray-500); }
+    .popup-card .ct { font-size: 13px; font-weight: 600; color: var(--slate); flex: 1; }
+    .stagebar { display: flex; align-items: center; gap: 0; margin-bottom: 10px; }
+    .stagebar .st { display: flex; flex-direction: column; align-items: center; flex: 1; gap: 4px; }
+    .stagebar .st .nd {
+      width: 12px; height: 12px; border-radius: 50%;
+      background: var(--white); border: 2.5px solid var(--gray-300);
+    }
+    .stagebar .st.done .nd { background: var(--olive); border-color: var(--olive); }
+    .stagebar .st.cur .nd { background: var(--white); border-color: var(--clay); box-shadow: 0 0 0 3px #F3D9CC; }
+    .stagebar .st .lb { font-family: var(--mono); font-size: 9px; color: var(--gray-500); }
+    .stagebar .st.cur .lb { color: var(--clay); font-weight: 600; }
+    .stagebar .bar { height: 2px; flex: 0.7; background: var(--gray-300); margin-bottom: 14px; }
+    .stagebar .bar.done { background: var(--olive); }
+    .gate-line {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 11.5px; color: var(--gray-700);
+      background: var(--gray-150); border: 1px solid var(--gray-300);
+      border-radius: 8px; padding: 7px 10px; margin-bottom: 6px;
+    }
+    .gate-line .ic { font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
+    .gate-line .ic.ok { color: #4B5C39; }
+    .gate-line .ic.run { color: var(--clay); }
+    .gate-line.approve { background: #FCF0E9; border-color: var(--clay); }
+    .gate-line .btn {
+      margin-left: auto; font-size: 10.5px; font-family: var(--mono); font-weight: 600;
+      border: 1px solid var(--clay); color: var(--clay); border-radius: 6px; padding: 2px 8px;
+      background: var(--white);
+    }
+    .gate-line .btn.pri { background: var(--clay); color: var(--white); }
+    .jr {
+      font-family: var(--mono); font-size: 10px; color: var(--gray-500);
+      padding: 2px 0 0 2px;
+    }
+
+    /* ---------- milestone timeline ---------- */
+
+    .milestones { display: flex; flex-direction: column; gap: 0; }
+    .milestone {
+      display: grid;
+      grid-template-columns: 120px 28px 1fr;
+      gap: 0 18px;
+      position: relative;
+    }
+    .milestone .when {
+      text-align: right;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--gray-500);
+      padding-top: 4px;
+    }
+    .milestone .dot-col { display: flex; flex-direction: column; align-items: center; }
+    .milestone .dot {
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: var(--white);
+      border: 3px solid var(--clay);
+      margin-top: 4px;
+      flex-shrink: 0;
+    }
+    .milestone .line { width: 2px; flex: 1; background: var(--gray-300); margin: 4px 0; }
+    .milestone:last-child .line { display: none; }
+    .milestone .body { padding-bottom: 36px; }
+    .milestone .body h3 {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 19px;
+      color: var(--slate);
+      margin-bottom: 4px;
+    }
+    .milestone .body p { font-size: 14px; color: var(--gray-500); margin-bottom: 10px; max-width: 680px; }
+    .milestone .tags { display: flex; gap: 8px; flex-wrap: wrap; }
+    .milestone .tag {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      background: var(--gray-150);
+      border: 1px solid var(--gray-300);
+      border-radius: 6px;
+      padding: 3px 8px;
+      color: var(--gray-700);
+    }
+
+    /* ---------- risk table ---------- */
+
+    .risks {
+      border: 1.5px solid var(--gray-300);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--white);
+    }
+    .risks .row {
+      display: grid;
+      grid-template-columns: 1.6fr 90px 1.6fr;
+      gap: 0;
+    }
+    @media (max-width: 780px) { .risks .row { grid-template-columns: 1fr; } }
+    .risks .row + .row { border-top: 1.5px solid var(--gray-300); }
+    .risks .cell { padding: 14px 18px; font-size: 13.5px; }
+    .risks .cell + .cell { border-left: 1.5px solid var(--gray-300); }
+    @media (max-width: 780px) { .risks .cell + .cell { border-left: none; border-top: 1px dashed var(--gray-300); } }
+    .risks .head { background: var(--gray-150); font-weight: 600; color: var(--slate); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .sev {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    .sev.high { background: #F3D9CC; color: #8A3B1E; }
+    .sev.med  { background: var(--oat); color: var(--slate); }
+    .sev.low  { background: #E4E9DC; color: #4B5C39; }
+
+    /* ---------- open questions ---------- */
+
+    .open-q { display: flex; flex-direction: column; gap: 14px; max-width: 860px; }
+    .q {
+      background: var(--white);
+      border: 1.5px solid var(--gray-300);
+      border-left: 4px solid var(--clay);
+      border-radius: 10px;
+      padding: 16px 20px;
+    }
+    .q .qt { font-weight: 600; font-size: 15px; color: var(--slate); margin-bottom: 4px; }
+    .q .qd { font-size: 13.5px; color: var(--gray-500); }
+    .q .owner {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--gray-500);
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <header class="page-head">
+    <div class="eyebrow">Design Proposal · DeepSeek Harness 插件方案 · 2026-08-25</div>
+    <h1>基于文件的研发状态流转：dsh 端到端研发流程设计</h1>
+    <div class="prompt-box">
+      <span class="label">目标</span>
+      基于 dsh 的插件能力实现端到端研发流程：以<strong>文件</strong>作为任务卡与状态的唯一载体，让需求 → 设计 → 开发 → 评审 → 验证的每一次状态流转都可审计、可回放、可由 agent 驱动，且整套机制以标准 capability seam 的形式挂载，不改动 agent-loop。
+    </div>
+  </header>
+
+  <div class="summary">
+    <div class="cell">
+      <div class="k">能力缝</div>
+      <div class="v accent">ctx.devflow</div>
+      <div class="sub">1 条新 seam，三角色齐备</div>
+    </div>
+    <div class="cell">
+      <div class="k">新增包</div>
+      <div class="v">6 个</div>
+      <div class="sub">packages/devflow/* + client/ui-devflow</div>
+    </div>
+    <div class="cell">
+      <div class="k">状态阶段</div>
+      <div class="v">6 + 1</div>
+      <div class="sub">闭合联合 + blocked 旁路</div>
+    </div>
+    <div class="cell">
+      <div class="k">复用现有机制</div>
+      <div class="v">7 项</div>
+      <div class="sub">effect / events / subagent / preset / goal / interaction / session</div>
+    </div>
+  </div>
+
+  <!-- ============ 01 设计原则 ============ -->
+  <section>
+    <div class="sec-head"><span class="num">01</span><h2>设计原则：每个决定对应一条仓库既有约定</h2></div>
+    <p class="sec-intro">
+      dsh 的 AGENTS.md 与 glossary 已经把"新能力应该长什么样"约束得很具体。本方案不发明新机制，而是把研发流程建模为一条标准能力缝（capability seam）加一组消费插件，全部落在文档化的扩展点上（"Plugins, not loop changes"）。下表是设计决策与仓库约定的对照。
+    </p>
+    <div class="tbl">
+      <table>
+        <tr><th style="width:42%">设计决策</th><th>对应的 dsh 约定</th></tr>
+        <tr>
+          <td>任务状态即文件：卡片是 <code>card.md</code>（YAML frontmatter + Markdown 正文），每次流转追加一行 <code>journal.jsonl</code></td>
+          <td>与 session log 同构 —— "Model-visible ⟺ logged"，一切可从追加式日志回放</td>
+        </tr>
+        <tr>
+          <td>状态机的阶段集合是 <code>DevStage</code> 闭合联合，<code>assertNever</code> 兜底</td>
+          <td>"Switch on discriminant tags，closed unions end in assertNever"</td>
+        </tr>
+        <tr>
+          <td>流转决策走 <code>devflow/transition</code> waterfall，策略插件可短路否决</td>
+          <td>waterfall 洋葱模型：单决策事件"short-circuiting is the design"</td>
+        </tr>
+        <tr>
+          <td>拒绝流转在 <code>DevflowStore.transition()</code> 内部执行，而非只在工具 schema 里隐藏</td>
+          <td>"Enforce a decision in the operation that makes it"（packages/AGENTS.md）</td>
+        </tr>
+        <tr>
+          <td>阶段定义、门禁命令、每阶段 agent preset 全部来自 cordis.yml，schema 校验</td>
+          <td>"No hardcoded tunables"；配置错误在加载时 fail loud</td>
+        </tr>
+        <tr>
+          <td>watcher、工具、prompt 注册都经 <code>ctx.effect()</code> 返回 disposer</td>
+          <td>"Registrations are effects"；HMR 卸载可逆</td>
+        </tr>
+        <tr>
+          <td>卡片 id 用 <code>Branded&lt;'DevflowCardId'&gt;</code></td>
+          <td>"Opaque cross-boundary ids are branded"</td>
+        </tr>
+        <tr>
+          <td>文件内容读入时做 JSON/YAML 校验（durable/file 边界），进程内传递信任 TS 类型</td>
+          <td>"Trust TypeScript at typed same-process boundaries；validate at durable/file boundaries"</td>
+        </tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 02 文件模型 ============ -->
+  <section>
+    <div class="sec-head"><span class="num">02</span><h2>文件模型：目录即看板，日志即历史</h2></div>
+    <p class="sec-intro">
+      所有状态存放在工作区内的 <code>.devflow/</code> 目录。选择 <strong>frontmatter 记状态 + 追加式 journal 记历史</strong>，而不是"目录名即状态"（移动文件会破坏 watcher 的 identity 追踪，且 rename 在 git 历史里丢失卡片连续性）。当前状态永远可由 journal 回放重建，<code>card.md</code> 里的 <code>stage</code> 字段只是投影（projection）——这与 dsh session 的 event-sourcing 姿势完全一致。
+    </p>
+
+    <div class="codeblock" data-collapsible>
+      <div class="cb-head"><span class="cb-title">.devflow/ 目录布局</span><span class="cb-toggle">收起 ▾</span></div>
+      <pre>.devflow/
+├─ flow.yml                  <span class="cm"># 流程定义：阶段、流转边、门禁（可被 cordis.yml 覆盖）</span>
+├─ tasks/
+│  └─ 0042-retry-backoff/    <span class="cm"># 卡片目录，目录名 = &lt;seq&gt;-&lt;slug&gt;，创建后不再改名</span>
+│     ├─ card.md             <span class="cm"># frontmatter（当前状态投影）+ 需求正文</span>
+│     ├─ journal.jsonl       <span class="cm"># 追加式流转历史，权威数据源</span>
+│     ├─ claim.json          <span class="cm"># 租约文件：O_EXCL 创建，含 owner + 心跳时间戳</span>
+│     └─ artifacts/          <span class="cm"># 各阶段产物：design.md、review.md、test-report.md ...</span>
+└─ archive/                  <span class="cm"># done 卡片按月归档，减少 watcher 扫描面</span></pre>
+    </div>
+
+    <div class="codeblock" data-collapsible>
+      <div class="cb-head"><span class="cb-title">tasks/0042-retry-backoff/card.md</span><span class="cb-toggle">收起 ▾</span></div>
+      <pre><span class="kw">---</span>
+id: 0042-retry-backoff          <span class="cm"># DevflowCardId（branded）</span>
+title: LLM 请求重试加抖动退避
+stage: developing               <span class="cm"># 投影字段；权威值来自 journal 尾部</span>
+stageRevision: 5                <span class="cm"># 乐观并发：transition 必须携带期望的 revision</span>
+owner: { kind: agent, session: ses_9f2c1 }
+gates:                          <span class="cm"># 本卡对 flow.yml 门禁的覆盖（可省略）</span>
+  developing→reviewing: [ "pnpm run test -- packages/llm" ]
+links: [ "gh#2911" ]
+<span class="kw">---</span>
+
+## 需求
+指数退避在高并发下出现同步重试风暴，需要加 full jitter……
+
+## 验收标准
+- [ ] 重试间隔服从 full-jitter 分布
+- [ ] 现有 e2e 快照不变</pre>
+    </div>
+
+    <div class="codeblock" data-collapsible>
+      <div class="cb-head"><span class="cb-title">journal.jsonl（每行一个事件，追加式）</span><span class="cb-toggle">收起 ▾</span></div>
+      <pre>{"rev":1,"at":"2026-08-24T09:12:03Z","type":"created","by":{"kind":"human","name":"byclaw"}}
+{"rev":2,"at":"2026-08-24T09:40:11Z","type":"transition","from":"draft","to":"designing","by":{"kind":"agent","session":"ses_11ab"}}
+{"rev":3,"at":"2026-08-24T11:02:57Z","type":"artifact","path":"artifacts/design.md","stage":"designing"}
+{"rev":4,"at":"2026-08-24T11:03:20Z","type":"transition","from":"designing","to":"ready","gate":{"approvedBy":"human"}}
+{"rev":5,"at":"2026-08-25T02:15:44Z","type":"transition","from":"ready","to":"developing","claim":"ses_9f2c1"}</pre>
+    </div>
+
+    <div class="tbl">
+      <table>
+        <tr><th style="width:30%">写入原语</th><th>做法</th></tr>
+        <tr><td>状态投影更新</td><td><code>card.md</code> 一律写临时文件后 <code>rename()</code> 原子替换，杜绝半写状态被 watcher 读到</td></tr>
+        <tr><td>历史追加</td><td><code>journal.jsonl</code> 只 <code>O_APPEND</code>，单行完整 JSON；读入时逐行校验（durable 边界），坏行 fail loud 而非跳过</td></tr>
+        <tr><td>抢占互斥</td><td><code>claim.json</code> 用 <code>O_CREAT|O_EXCL</code> 创建即持有；心跳超时视为失效租约，允许接管并在 journal 记 <code>claim-expired</code></td></tr>
+        <tr><td>并发流转</td><td>transition 携带期望 <code>stageRevision</code>，不匹配即拒绝——两个 agent 竞争同一卡片时后到者收到明确错误而非静默覆盖</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 03 状态机 ============ -->
+  <section>
+    <div class="sec-head"><span class="num">03</span><h2>状态机：六阶段 + blocked 旁路</h2></div>
+    <p class="sec-intro">
+      点击下图任一阶段节点，可在下方表格中高亮它的出边与门禁。实线为主流程，虚线为回退/旁路边。每条边都可配置<strong>门禁（gate）</strong>：一组必须通过的命令（经 <code>ctx.shell</code> 执行）和/或一次人工审批（经 <code>ctx.interaction</code>）。
+    </p>
+
+    <div class="diagram">
+      <svg viewBox="0 0 900 240" width="900" height="240" id="sm-svg" role="img" aria-label="研发状态机图">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#87867F"/>
+          </marker>
+          <marker id="arr-clay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#D97757"/>
+          </marker>
+        </defs>
+
+        <!-- main flow edges -->
+        <line x1="120" y1="80" x2="160" y2="80" stroke="#87867F" stroke-width="1.5" marker-end="url(#arr)"/>
+        <line x1="270" y1="80" x2="310" y2="80" stroke="#87867F" stroke-width="1.5" marker-end="url(#arr)"/>
+        <line x1="404" y1="80" x2="444" y2="80" stroke="#87867F" stroke-width="1.5" marker-end="url(#arr)"/>
+        <line x1="566" y1="80" x2="606" y2="80" stroke="#87867F" stroke-width="1.5" marker-end="url(#arr)"/>
+        <line x1="712" y1="80" x2="752" y2="80" stroke="#87867F" stroke-width="1.5" marker-end="url(#arr)"/>
+
+        <!-- rework edges (dashed, curved below) -->
+        <path d="M 650 104 C 620 150, 540 150, 512 104" fill="none" stroke="#D97757" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr-clay)"/>
+        <path d="M 790 104 C 740 175, 560 175, 508 106" fill="none" stroke="#D97757" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr-clay)"/>
+
+        <!-- blocked bypass (top) -->
+        <path d="M 500 56 C 500 24, 470 18, 448 18 L 260 18" fill="none" stroke="#87867F" stroke-width="1.2" stroke-dasharray="3 4" marker-start="url(#arr)" marker-end="url(#arr)"/>
+        <text x="355" y="12" font-size="10.5" fill="#87867F">任意阶段 ⇄ blocked（保留 from，恢复时回原阶段）</text>
+
+        <!-- nodes: draft designing ready developing reviewing testing done -->
+        <g class="stage-node" data-stage="draft">
+          <rect x="40" y="56" width="80" height="48" rx="10" fill="#FFFFFF" stroke="#D1CFC5" stroke-width="1.5"/>
+          <text x="80" y="77" text-anchor="middle" font-size="12" fill="#141413" font-weight="600">draft</text>
+          <text x="80" y="93" text-anchor="middle" font-size="10" fill="#87867F">需求草稿</text>
+        </g>
+        <g class="stage-node" data-stage="designing">
+          <rect x="160" y="56" width="110" height="48" rx="10" fill="#FFFFFF" stroke="#D1CFC5" stroke-width="1.5"/>
+          <text x="215" y="77" text-anchor="middle" font-size="12" fill="#141413" font-weight="600">designing</text>
+          <text x="215" y="93" text-anchor="middle" font-size="10" fill="#87867F">方案设计</text>
+        </g>
+        <g class="stage-node" data-stage="ready">
+          <rect x="310" y="56" width="94" height="48" rx="10" fill="#FFFFFF" stroke="#D1CFC5" stroke-width="1.5"/>
+          <text x="357" y="77" text-anchor="middle" font-size="12" fill="#141413" font-weight="600">ready</text>
+          <text x="357" y="93" text-anchor="middle" font-size="10" fill="#87867F">待开发</text>
+        </g>
+        <g class="stage-node" data-stage="developing">
+          <rect x="444" y="56" width="122" height="48" rx="10" fill="#FFFFFF" stroke="#D1CFC5" stroke-width="1.5"/>
+          <text x="505" y="77" text-anchor="middle" font-size="12" fill="#141413" font-weight="600">developing</text>
+          <text x="505" y="93" text-anchor="middle" font-size="10" fill="#87867F">开发中</text>
+        </g>
+        <g class="stage-node" data-stage="reviewing">
+          <rect x="606" y="56" width="106" height="48" rx="10" fill="#FFFFFF" stroke="#D1CFC5" stroke-width="1.5"/>
+          <text x="659" y="77" text-anchor="middle" font-size="12" fill="#141413" font-weight="600">reviewing</text>
+          <text x="659" y="93" text-anchor="middle" font-size="10" fill="#87867F">评审</text>
+        </g>
+        <g class="stage-node" data-stage="testing">
+          <rect x="752" y="56" width="90" height="48" rx="10" fill="#FFFFFF" stroke="#D1CFC5" stroke-width="1.5"/>
+          <text x="797" y="77" text-anchor="middle" font-size="12" fill="#141413" font-weight="600">testing</text>
+          <text x="797" y="93" text-anchor="middle" font-size="10" fill="#87867F">验证</text>
+        </g>
+        <g class="stage-node" data-stage="done">
+          <rect x="756" y="150" width="82" height="44" rx="22" fill="#E4E9DC" stroke="#788C5D" stroke-width="1.5"/>
+          <text x="797" y="176" text-anchor="middle" font-size="12" fill="#4B5C39" font-weight="600">done</text>
+        </g>
+        <line x1="797" y1="104" x2="797" y2="150" stroke="#788C5D" stroke-width="1.5" marker-end="url(#arr)"/>
+
+        <text x="580" y="152" font-size="10.5" fill="#D97757">评审打回</text>
+        <text x="620" y="185" font-size="10.5" fill="#D97757">验证失败打回</text>
+      </svg>
+    </div>
+    <p class="caption">图 1 · <code>DevStage</code> 闭合联合：<code>draft | designing | ready | developing | reviewing | testing | done</code>，另有 <code>blocked</code> 作为可从任意非终态进出的旁路（journal 保留 <code>from</code>，恢复即回原阶段）。</p>
+
+    <div class="tbl" id="transition-table">
+      <table>
+        <tr><th style="width:24%">流转边</th><th style="width:38%">门禁（gate）</th><th>触发者</th></tr>
+        <tr data-from="draft"><td><code>draft → designing</code></td><td>卡片含非空「需求」与「验收标准」段</td><td>human 或 planner agent 认领</td></tr>
+        <tr data-from="designing"><td><code>designing → ready</code></td><td><code>artifacts/design.md</code> 存在 + <strong>人工审批</strong>（ctx.interaction）</td><td>设计 agent 提交，人类放行</td></tr>
+        <tr data-from="ready"><td><code>ready → developing</code></td><td>成功创建 <code>claim.json</code> 租约</td><td>开发 agent（driver 派发）</td></tr>
+        <tr data-from="developing"><td><code>developing → reviewing</code></td><td>门禁命令全绿（如 <code>pnpm run test -- &lt;scope&gt;</code>、<code>typecheck</code>）</td><td>开发 agent 完成后自动申请</td></tr>
+        <tr data-from="reviewing"><td><code>reviewing → testing</code></td><td><code>artifacts/review.md</code> 无 blocking 项</td><td>评审 agent（独立 preset，只读工具集）</td></tr>
+        <tr data-from="reviewing"><td><code>reviewing → developing</code>（打回）</td><td>无门禁；journal 记打回理由</td><td>评审 agent</td></tr>
+        <tr data-from="testing"><td><code>testing → done</code></td><td>验证命令全绿 + <strong>人工审批</strong>（可配置豁免）</td><td>验证 agent，人类终审</td></tr>
+        <tr data-from="testing"><td><code>testing → developing</code>（打回）</td><td>无门禁；附失败报告 artifact</td><td>验证 agent</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 04 能力缝 ============ -->
+  <section>
+    <div class="sec-head"><span class="num">04</span><h2>能力缝：ctx.devflow 的三角色拆分</h2></div>
+    <p class="sec-intro">
+      按 glossary 的 seam 定义一次配齐三角色，包组放在 <code>packages/devflow/</code>。Service Definition 是抽象类（不是 TS interface），文件只是<em>一种</em> Provider——将来换成 GitHub Issues、SQLite 或远端服务时，Consumer 一行不改。
+    </p>
+
+    <div class="seam">
+      <div class="card def">
+        <span class="role">Service Definition</span>
+        <div class="pkg">dsh-devflow</div>
+        <div class="desc">抽象类 <code>DevflowStore extends Service</code>，占有 <code>ctx.devflow</code>；拥有词汇类型（<code>DevCard</code>、<code>DevStage</code>、<code>TransitionRequest/Spec</code>）与 <code>devflow/*</code> 事件声明。仿 <code>dsh-shell</code> 做 request/spec 拆分：默认值补全是显式的 <code>resolve()</code>。</div>
+      </div>
+      <div class="card">
+        <span class="role">Service Provider</span>
+        <div class="pkg">dsh-devflow-filesystem</div>
+        <div class="desc">实现文件读写、原子替换、journal 追加、租约、目录 watch（经 <code>ctx.fs</code> 能力而非直接 <code>node:fs</code>，使沙箱/远端 provider 可整体接管）。watcher 在 <code>ctx.effect()</code> 内注册，disposer 关停。</div>
+      </div>
+      <div class="card cons">
+        <span class="role">Consumers</span>
+        <div class="pkg">dsh-tool-devflow<br>dsh-devflow-driver<br>dsh-client-ui-devflow</div>
+        <div class="desc">模型工具（list / show / take / transition / attach-artifact）；阶段驱动器（把 stage 变化翻译成 agent 派发）；Web 右上角进度面板（只读投影 + interaction 审批应答，见 §06）。</div>
+      </div>
+    </div>
+
+    <div class="codeblock" data-collapsible>
+      <div class="cb-head"><span class="cb-title">packages/devflow/devflow/src/index.ts — Service Definition（骨架）</span><span class="cb-toggle">收起 ▾</span></div>
+      <pre><span class="kw">declare module</span> <span class="st">'@deepseek-ai/cordis'</span> {
+  <span class="kw">interface</span> Context { devflow: DevflowStore }
+  <span class="kw">interface</span> Events {
+    <span class="cm">/** 卡片进入新阶段后发布。@mode emit */</span>
+    <span class="st">'devflow/stage-changed'</span>(card: DevCard, from: DevStage): <span class="kw">void</span>
+    <span class="cm">/** 单决策流转管线：策略监听器可不调 next() 直接否决。@mode waterfall */</span>
+    <span class="st">'devflow/transition'</span>(spec: TransitionSpec, next: () =&gt; Promise&lt;TransitionResult&gt;): Promise&lt;TransitionResult&gt;
+  }
+}
+
+<span class="kw">export abstract class</span> DevflowStore <span class="kw">extends</span> Service {
+  <span class="kw">constructor</span>(ctx: Context) { <span class="kw">super</span>(ctx, <span class="st">'devflow'</span>) }
+
+  <span class="cm">/** 补全默认值与钳位：Request 是调用方视角，Spec 是完全确定的执行输入。 */</span>
+  <span class="kw">abstract</span> resolve(request: TransitionRequest): TransitionSpec
+  <span class="kw">abstract</span> list(filter?: CardFilter): Promise&lt;DevCard[]&gt;
+  <span class="kw">abstract</span> read(id: DevflowCardId): Promise&lt;DevCard&gt;
+  <span class="cm">/** 校验 revision → 跑 waterfall（门禁/策略）→ journal 追加 → 投影更新 → emit。
+      拒绝在这里执行：绕过工具层直接调用同样被拦。 */</span>
+  <span class="kw">abstract</span> transition(spec: TransitionSpec): Promise&lt;TransitionResult&gt;
+  <span class="kw">abstract</span> claim(id: DevflowCardId, owner: ClaimOwner): Promise&lt;ClaimHandle&gt;
+}</pre>
+    </div>
+
+    <div class="tbl">
+      <table>
+        <tr><th style="width:34%">流转执行顺序（transition 内部）</th><th>说明</th></tr>
+        <tr><td>1 · revision 校验</td><td>期望 <code>stageRevision</code> 不匹配 → 明确拒绝，并发竞争无静默覆盖</td></tr>
+        <tr><td>2 · <code>devflow/transition</code> waterfall</td><td>门禁插件（跑命令）、审批插件（问人）、策略插件依次包裹；任一不调 <code>next()</code> 即否决并给出理由</td></tr>
+        <tr><td>3 · journal 追加（commit point）</td><td>唯一的持久化提交点；写失败则整个流转失败</td></tr>
+        <tr><td>4 · <code>card.md</code> 投影原子替换</td><td>投影落后可容忍（可由 journal 重建），失败仅告警</td></tr>
+        <tr><td>5 · <code>devflow/stage-changed</code> emit + session 事件</td><td>"Publish state only at its commit point"——通知永远在成功之后</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 05 阶段驱动 ============ -->
+  <section>
+    <div class="sec-head"><span class="num">05</span><h2>阶段驱动：状态变化 → agent 派发</h2></div>
+    <p class="sec-intro">
+      <code>dsh-devflow-driver</code> 是纯 Consumer：监听 <code>devflow/stage-changed</code>，按配置把进入某阶段的卡片派发给对应的 agent 组合。它不实现任何编排原语，只是把现有机制粘起来——每阶段一个 <strong>preset</strong>（不同工具集与人格），执行体按阶段特性选 <strong>subagent / goal / Ralph</strong>。
+    </p>
+
+    <div class="diagram">
+      <svg viewBox="0 0 900 300" width="900" height="300" role="img" aria-label="数据流图">
+        <defs>
+          <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#87867F"/>
+          </marker>
+        </defs>
+        <!-- files -->
+        <rect x="30" y="90" width="170" height="120" rx="12" fill="#F0EEE6" stroke="#D1CFC5" stroke-width="1.5"/>
+        <text x="115" y="115" text-anchor="middle" font-size="12" font-weight="600" fill="#141413">.devflow/ 文件</text>
+        <text x="115" y="138" text-anchor="middle" font-size="10.5" fill="#87867F">card.md · journal.jsonl</text>
+        <text x="115" y="154" text-anchor="middle" font-size="10.5" fill="#87867F">claim.json · artifacts/</text>
+        <text x="115" y="176" text-anchor="middle" font-size="10.5" fill="#4B5C39">git 可提交 · 人可编辑</text>
+
+        <!-- provider -->
+        <rect x="260" y="90" width="180" height="120" rx="12" fill="#FFFFFF" stroke="#788C5D" stroke-width="1.5"/>
+        <text x="350" y="115" text-anchor="middle" font-size="12" font-weight="600" fill="#141413">devflow-filesystem</text>
+        <text x="350" y="133" text-anchor="middle" font-size="10.5" fill="#87867F">Provider · ctx.fs + watch</text>
+        <text x="350" y="155" text-anchor="middle" font-size="10.5" fill="#87867F">原子写 · journal 回放</text>
+        <text x="350" y="171" text-anchor="middle" font-size="10.5" fill="#87867F">租约 · revision 校验</text>
+
+        <!-- seam -->
+        <rect x="500" y="90" width="150" height="120" rx="12" fill="#FCF0E9" stroke="#D97757" stroke-width="1.8"/>
+        <text x="575" y="115" text-anchor="middle" font-size="12" font-weight="600" fill="#8A3B1E">ctx.devflow</text>
+        <text x="575" y="133" text-anchor="middle" font-size="10.5" fill="#87867F">Service Definition</text>
+        <text x="575" y="155" text-anchor="middle" font-size="10.5" fill="#87867F">transition waterfall</text>
+        <text x="575" y="171" text-anchor="middle" font-size="10.5" fill="#87867F">stage-changed emit</text>
+
+        <!-- consumers -->
+        <rect x="710" y="20" width="160" height="72" rx="12" fill="#FFFFFF" stroke="#D1CFC5" stroke-width="1.5"/>
+        <text x="790" y="46" text-anchor="middle" font-size="12" font-weight="600" fill="#141413">tool-devflow</text>
+        <text x="790" y="66" text-anchor="middle" font-size="10.5" fill="#87867F">模型工具（5 个）</text>
+
+        <rect x="710" y="112" width="160" height="76" rx="12" fill="#FFFFFF" stroke="#D1CFC5" stroke-width="1.5"/>
+        <text x="790" y="138" text-anchor="middle" font-size="12" font-weight="600" fill="#141413">devflow-driver</text>
+        <text x="790" y="156" text-anchor="middle" font-size="10.5" fill="#87867F">stage → preset 派发</text>
+        <text x="790" y="172" text-anchor="middle" font-size="10.5" fill="#87867F">subagent / goal / ralph</text>
+
+        <rect x="710" y="208" width="160" height="64" rx="12" fill="#FFFFFF" stroke="#D1CFC5" stroke-width="1.5"/>
+        <text x="790" y="234" text-anchor="middle" font-size="12" font-weight="600" fill="#141413">client-ui-devflow</text>
+        <text x="790" y="252" text-anchor="middle" font-size="10.5" fill="#87867F">右上角进度面板（§06）</text>
+
+        <!-- gates plugin -->
+        <rect x="500" y="238" width="150" height="48" rx="12" fill="#FFFFFF" stroke="#D1CFC5" stroke-width="1.5"/>
+        <text x="575" y="258" text-anchor="middle" font-size="11.5" font-weight="600" fill="#141413">门禁/审批插件</text>
+        <text x="575" y="274" text-anchor="middle" font-size="10" fill="#87867F">ctx.shell · ctx.interaction</text>
+
+        <!-- arrows -->
+        <line x1="200" y1="150" x2="260" y2="150" stroke="#87867F" stroke-width="1.5" marker-end="url(#arr2)" marker-start="url(#arr2)"/>
+        <line x1="440" y1="150" x2="500" y2="150" stroke="#87867F" stroke-width="1.5" marker-end="url(#arr2)"/>
+        <line x1="650" y1="120" x2="710" y2="66" stroke="#87867F" stroke-width="1.5" marker-end="url(#arr2)"/>
+        <line x1="650" y1="150" x2="710" y2="150" stroke="#87867F" stroke-width="1.5" marker-end="url(#arr2)"/>
+        <line x1="650" y1="180" x2="710" y2="236" stroke="#87867F" stroke-width="1.5" marker-end="url(#arr2)"/>
+        <line x1="575" y1="238" x2="575" y2="210" stroke="#87867F" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr2)"/>
+        <text x="452" y="140" font-size="10" fill="#87867F">provide</text>
+        <text x="35" y="250" font-size="10.5" fill="#87867F">人类直接改文件也会经 watch → journal 收敛，</text>
+        <text x="35" y="266" font-size="10.5" fill="#87867F">编辑器/CI 与 agent 共用同一份状态。</text>
+      </svg>
+    </div>
+    <p class="caption">图 2 · 数据流。文件是唯一状态载体：人、git、CI、agent 通过同一目录协作；ctx.devflow 是唯一的语义入口。</p>
+
+    <div class="tbl">
+      <table>
+        <tr><th style="width:18%">阶段</th><th style="width:30%">执行体（复用现有包）</th><th>preset 要点（工具集裁剪靠 tools.restrict）</th></tr>
+        <tr><td><code>designing</code></td><td><code>ctx.subagents</code> 一次性委派</td><td>只读 fs + web 搜索；产出 <code>artifacts/design.md</code>；无 shell 写权限</td></tr>
+        <tr><td><code>developing</code></td><td><code>ctx.goals</code>（同会话长目标）或 <code>ralph</code>（新鲜子代理迭代，卡片即 objective）</td><td>全量开发工具集；goal-round 上限即预算，防失控</td></tr>
+        <tr><td><code>reviewing</code></td><td><code>ctx.subagents</code> 独立评审</td><td>只读工具 + 测试执行；与开发 agent 不同 persona，不共享会话</td></tr>
+        <tr><td><code>testing</code></td><td>门禁命令为主，agent 仅分析失败</td><td>shell 白名单限定测试命令；失败产出 <code>test-report.md</code> 后打回</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 06 Web 进度面板 ============ -->
+  <section>
+    <div class="sec-head"><span class="num">06</span><h2>Web 进度面板：聊天页右上角的浮层插件</h2></div>
+    <p class="sec-intro">
+      dsh 的 Web 聊天页本身也是插件树（<code>packages/client/</code>），进度展示不需要新页面或新框架——新增一个浏览器插件 <code>dsh-client-ui-devflow</code>。形态采用<strong>会话区右上角的浮层面板</strong>（Codex 网页版"环境信息"面板的同款模式）：进度是伴随性信息，右上角浮层可以边聊边看，不打断对话流；输入区上方已有 Todo / Goal / Queue 三条 dock strip，不再挤占。面板是<strong>只读投影消费者</strong>：数据走 host 端投影（<code>useProjection('devflow')</code>，浏览器端零领域 store），<strong>不拥有任何 devflow mutation 动词</strong>——唯一可操作元素是对 pending 人工审批的应答，走 <code>ctx.interaction</code> 通道（与工具权限确认框同类同道）。展开/收起规则沿用 <strong>ui-workflow-run 的披露约定</strong>。
+    </p>
+
+    <div class="tbl" style="margin-bottom:28px">
+      <table>
+        <tr><th style="width:20%">操作面</th><th style="width:44%">承载什么</th><th>dsh 对应机制</th></tr>
+        <tr>
+          <td><strong>面板</strong>（本插件）</td>
+          <td>只读投影 + <strong>唯一例外</strong>：回应 pending 审批（批准 / 打回）</td>
+          <td><code>useProjection('devflow')</code> + <code>ctx.interaction</code> 应答</td>
+        </tr>
+        <tr>
+          <td><strong>聊天</strong></td>
+          <td>带意图的语义操作：推进、创建、改内容、打回并说明理由——自动 model-visible 且入 session log</td>
+          <td>模型工具 <code>devflow_*</code>（切片 2）</td>
+        </tr>
+        <tr>
+          <td><strong><code>/devflow</code> 命令</strong></td>
+          <td>确定性人工干预：强制流转、恢复 blocked、接管过期租约——不产生模型 turn</td>
+          <td><code>ctx.commands</code> human command（切片 4）</td>
+        </tr>
+      </table>
+    </div>
+    <p class="caption" style="margin-top:-16px">操作面三分法。人工审批<strong>不走聊天</strong>：门禁存在的意义是检查 agent，审批若经模型转译执行，journal 里签字人就成了被检查对象自己（<code>by: agent</code>），审计链在最关键一环断裂；且审批需要确定性应答，不该消耗模型 turn 或经过自然语言解释。dsh 已有先例：工具权限确认走 interaction 能力的 UI 对话框，不走聊天消息。</p>
+
+    <div class="mocks">
+      <div class="mock">
+        <div class="mock-label">A · 聊天页 — 右上角收起态（胶囊徽标，不遮挡对话）</div>
+        <div class="mock-body">
+          <div class="chat-frame">
+            <div class="corner-pill">
+              <span class="dot-live"></span>
+              <span>DEVFLOW · 2 张进行中</span>
+              <span class="badge">1 待审批</span>
+            </div>
+            <div class="chat-mock" style="padding-top:44px">
+              <div class="chat-msg user">帮我把 0042 重试退避这张卡推进到评审</div>
+              <div class="chat-toolcard">▸ devflow_transition · 0042-retry-backoff · developing → reviewing</div>
+              <div class="chat-msg agent">门禁命令已通过，卡片进入 reviewing，评审 agent 已派发。</div>
+              <div class="composer-mock">输入消息…</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mock">
+        <div class="mock-label">B · 右上角展开态（浮层面板，锚定右上，Esc 收起）</div>
+        <div class="mock-body">
+          <div class="corner-panel">
+            <div class="cp-head">
+              <span class="t">研发流程</span>
+              <span class="ops">📌 &nbsp; —</span>
+            </div>
+            <div class="cp-group">
+              <div class="cp-row">
+                <span class="ic">▣</span>
+                <span class="k"><b>0042</b> · 重试加抖动退避</span>
+                <span class="v stage">reviewing</span>
+              </div>
+              <div class="cp-stagebar">
+                <div class="mini-stages"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i></div>
+              </div>
+              <div class="cp-row">
+                <span class="ic">✓</span>
+                <span class="k">门禁 · pnpm run test -- packages/llm</span>
+                <span class="v">42s</span>
+              </div>
+              <div class="cp-row">
+                <span class="ic">●</span>
+                <span class="k">评审 agent 进行中 · review.md 生成中</span>
+                <span class="chev">›</span>
+              </div>
+              <div class="cp-row">
+                <span class="ic">±</span>
+                <span class="k">变更</span>
+                <span class="v plus">+1,148 −0</span>
+              </div>
+              <div class="cp-row">
+                <span class="ic">⎇</span>
+                <span class="k">worktree/0042-retry-backoff</span>
+                <span class="chev">›</span>
+              </div>
+            </div>
+            <div class="cp-group">
+              <div class="cp-row action">
+                <span class="ic">⏳</span>
+                <span class="k"><b>0039</b> · testing → done 待审批</span>
+                <span class="abtn pri">批准</span>
+                <span class="abtn">打回</span>
+              </div>
+            </div>
+            <div class="cp-foot">
+              <span>rev 7 · 2 分钟前</span>
+              <span><b>查看全部（4）→</b></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="caption">图 3 · 右上角浮层的两个状态。收起态是常驻胶囊：绿点表示 driver 存活，橙色徽标计数待审批项。展开态锚定右上角，分组行结构（当前卡进度 / 门禁 / 变更统计 / 分支 / 待审批操作），📌 可固定常开；「查看全部」进入全量看板（原弹窗设计降级为二级页面，承载多卡列表与历史 Tab）。橙色行的「批准/打回」是对 pending interaction 请求的应答（面板唯一可操作元素），其余行均为只读。展开/收起沿用 ui-workflow-run 披露规则：<b>待审批项到达时自动展开一次</b>，处理完自动收起一次，用户手动固定/收起的选择不被后续更新覆盖。</p>
+
+    <div class="tbl">
+      <table>
+        <tr><th style="width:26%">设计点</th><th>做法（对应现有机制）</th></tr>
+        <tr>
+          <td>锚点与槽位</td>
+          <td>面板注册进会话区的<strong>右上角覆盖层槽位</strong>。若 ui-layout / ui-conversation 尚未声明合适的子槽，按 ui-slots 的规则在本切片声明一个（declaration = render authorization，一次 <code>register</code> 调用连声明带注册）；面板与胶囊是同一组件的两个受控状态，不引入第二个挂载点</td>
+        </tr>
+        <tr>
+          <td>信息分层</td>
+          <td>胶囊（计数）→ 面板（当前焦点卡：阶段条 / 门禁 / 变更统计 / 分支 / 待审批操作）→「查看全部」二级看板（多卡列表、与本会话相关、历史）。焦点卡的选择规则：待审批项 &gt; 本会话正在推进的卡 &gt; 最近变更的卡</td>
+        </tr>
+        <tr>
+          <td>数据下行</td>
+          <td>host 端注册 <code>devflow</code> 投影：由 journal 折叠出整值（卡片列表 + 阶段 + 门禁状态 + 待审批项），经 <code>session/projection</code> 帧推送；浏览器端 <code>useProjection('devflow')</code> 直接消费，<strong>不自建 store、不监听领域事件</strong>——与 ui-goal 完全同构</td>
+        </tr>
+        <tr>
+          <td>面板无 mutation 动词</td>
+          <td>slot inject face 不带 <code>transition / block / resume</code> 之类的 RPC 动词——语义操作归聊天（模型工具），确定性干预归 <code>/devflow</code> 命令。面板按钮越多，"用户做了 agent 看不见的事"的裂缝越大；砍掉动词面后，CAS、单飞、Remote 错误内联那套复杂度整体消失</td>
+        </tr>
+        <tr>
+          <td>审批 = interaction 应答</td>
+          <td>人工门禁（<code>designing→ready</code>、<code>testing→done</code>）在 host 侧是 gates 插件挂起的一次 <code>ctx.interaction</code> 审批请求；面板把它渲染为可操作行（图 B 橙色行），「批准/打回」是对该请求的<strong>应答</strong>，与工具权限确认框同一条通道——不是 devflow 动词。流转的执行与拒绝仍全部在 host 的 transition waterfall 里；journal 记 <code>by: {kind: human}</code>，审计链完整</td>
+        </tr>
+        <tr>
+          <td>会话内痕迹</td>
+          <td>agent 触发的流转已写入 <code>SessionEventMap</code>（切片 2），聊天流里按事件渲染一张 <code>generic</code> 工具卡（图 A）；面板是伴随视图，两者同源于 journal，不会出现两套状态</td>
+        </tr>
+        <tr>
+          <td>作用域</td>
+          <td>面板聚焦当前卡 + 待审批项（工作区范围）；「查看全部」二级看板承载全量列表与「与本会话相关」过滤（按 journal 中的 session id）；跨会话推进同一张卡时两个浏览器窗口看到同一投影</td>
+        </tr>
+        <tr>
+          <td>降级</td>
+          <td>headless / ACP 场景无此插件，能力不受影响——面板是纯 Consumer，卸载（HMR disposer）只影响展示。窄视口（&lt; 780px）下面板退化为全宽底部抽屉，胶囊仍在右上角</td>
+        </tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 07 组合配置 ============ -->
+  <section>
+    <div class="sec-head"><span class="num">07</span><h2>组合方式：一个 bundle，按行可覆盖</h2></div>
+    <p class="sec-intro">
+      整套能力打包为 <code>dsh-devflow-bundle</code>，叠加在 <code>dsh-base</code> 之上。所有部署可变项（根目录、阶段门禁、各阶段 preset、驱动开关）都是 schema 校验的 config 字段，用户 <code>cordis.patch.yml</code> 按 <code>id</code> 整行覆盖。
+    </p>
+    <div class="codeblock" data-collapsible>
+      <div class="cb-head"><span class="cb-title">packages/devflow/bundle 的 cordis.patch.yml（示意）</span><span class="cb-toggle">收起 ▾</span></div>
+      <pre>- <span class="kw">insert</span>:
+    - id: devflow
+      name: <span class="st">'@deepseek-ai/dsh-devflow-filesystem'</span>   <span class="cm"># Provider 注册即提供 ctx.devflow</span>
+      config:
+        root: <span class="st">'.devflow'</span>
+        claimHeartbeatMs: 30000
+        watch: { debounceMs: 200, pollFallback: <span class="kw">true</span> }
+
+    - id: devflow-gates
+      name: <span class="st">'@deepseek-ai/dsh-devflow-gates'</span>        <span class="cm"># waterfall 门禁监听器（命令 + 审批）</span>
+      config:
+        approvals:
+          <span class="st">'designing→ready'</span>: human
+          <span class="st">'testing→done'</span>:    human
+
+    - id: devflow-tools
+      name: <span class="st">'@deepseek-ai/dsh-tool-devflow'</span>
+
+    - id: devflow-driver
+      name: <span class="st">'@deepseek-ai/dsh-devflow-driver'</span>
+      config:
+        maxConcurrentCards: 2
+        stages:
+          designing:  { preset: designer,  executor: subagent }
+          developing: { preset: developer, executor: goal, maxRounds: 64 }
+          reviewing:  { preset: reviewer,  executor: subagent }
+          testing:    { preset: verifier,  executor: subagent }</pre>
+    </div>
+    <p class="caption">driver 引用的 preset 不存在时，加载即失败（"Misconfiguration fails loud"），不会静默跳过某个阶段。</p>
+  </section>
+
+  <!-- ============ 08 里程碑 ============ -->
+  <section>
+    <div class="sec-head"><span class="num">08</span><h2>实施里程碑</h2></div>
+    <p class="sec-intro">四个可独立合并的 PR 切片，每片自带测试与文档（Agent Note 随非平凡改动同 PR 提交）。</p>
+    <div class="milestones">
+      <div class="milestone">
+        <div class="when">切片 1</div>
+        <div class="dot-col"><div class="dot"></div><div class="line"></div></div>
+        <div class="body">
+          <h3>Seam + 文件 Provider</h3>
+          <p>Definition（类型、事件声明、抽象类）+ filesystem Provider（读写、journal、租约、revision、watch）。单测覆盖并发流转、坏 journal fail-loud、HMR disposer 卸载（registry contributions prove disposal）。</p>
+          <div class="tags"><span class="tag">dsh-devflow</span><span class="tag">dsh-devflow-filesystem</span><span class="tag">invariant: journal rev 连续</span></div>
+        </div>
+      </div>
+      <div class="milestone">
+        <div class="when">切片 2</div>
+        <div class="dot-col"><div class="dot"></div><div class="line"></div></div>
+        <div class="body">
+          <h3>模型工具 + session 事件</h3>
+          <p>五个模型工具（render intent 定为 <code>generic</code>，locations 指向卡片文件）；agent 触发的流转写入 <code>SessionEventMap</code>（model-visible ⟺ logged）。真实组合的 keyless snapshot：boot 测试 cordis.yml 跑一次 take → transition 转写。</p>
+          <div class="tags"><span class="tag">dsh-tool-devflow</span><span class="tag">snapshot 必备</span><span class="tag">SDK expected outputs 同步</span></div>
+        </div>
+      </div>
+      <div class="milestone">
+        <div class="when">切片 3</div>
+        <div class="dot-col"><div class="dot"></div><div class="line"></div></div>
+        <div class="body">
+          <h3>门禁 + 阶段驱动</h3>
+          <p>gates 插件（waterfall：命令经 ctx.shell、审批经 ctx.interaction）；driver 把 stage-changed 翻译为 preset 化的 subagent/goal 派发，含并发上限与租约接管。e2e 走一张卡完整生命周期。</p>
+          <div class="tags"><span class="tag">dsh-devflow-gates</span><span class="tag">dsh-devflow-driver</span><span class="tag">preset × 4</span></div>
+        </div>
+      </div>
+      <div class="milestone">
+        <div class="when">切片 4</div>
+        <div class="dot-col"><div class="dot"></div></div>
+        <div class="body">
+          <h3>Web 进度面板 + 收尾</h3>
+          <p>host 端 <code>devflow</code> 投影 + 浏览器插件 <code>dsh-client-ui-devflow</code>（右上角胶囊 + 浮层面板 + 全量看板二级页，§06；只读投影，审批走 interaction 应答通道）；<code>/devflow</code> human command（强制流转、恢复 blocked、接管租约）；docs/subsystems 页与双语 README；归档策略。GUI 行为变更按仓库规矩附真实服务录制的 GIF。</p>
+          <div class="tags"><span class="tag">dsh-client-ui-devflow</span><span class="tag">projection: devflow</span><span class="tag">record-browser-gif</span><span class="tag">doc-sync</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 09 风险 ============ -->
+  <section>
+    <div class="sec-head"><span class="num">09</span><h2>风险与对策</h2></div>
+    <div class="risks">
+      <div class="row">
+        <div class="cell head">风险</div>
+        <div class="cell head">等级</div>
+        <div class="cell head">对策</div>
+      </div>
+      <div class="row">
+        <div class="cell">多 agent 竞争同一卡片，互相覆盖状态</div>
+        <div class="cell"><span class="sev high">HIGH</span></div>
+        <div class="cell">O_EXCL 租约 + 心跳 + <code>stageRevision</code> 乐观并发；journal 是唯一提交点，冲突方收到明确拒绝</div>
+      </div>
+      <div class="row">
+        <div class="cell">agent 在 developing 阶段失控空转烧预算</div>
+        <div class="cell"><span class="sev high">HIGH</span></div>
+        <div class="cell">复用 goal-round 上限 / ralph maxRounds；driver 的 <code>maxConcurrentCards</code>；卡片 blocked 需人工恢复</div>
+      </div>
+      <div class="row">
+        <div class="cell">文件 watch 跨平台不可靠（网络盘、容器内 inotify 缺失）</div>
+        <div class="cell"><span class="sev med">MED</span></div>
+        <div class="cell">watch 走 <code>ctx.fs</code> 能力并带轮询降级（config 可调）；流转正确性不依赖 watch——它只用于 driver 唤醒</div>
+      </div>
+      <div class="row">
+        <div class="cell">人直接手改 card.md 与 journal 脱节</div>
+        <div class="cell"><span class="sev med">MED</span></div>
+        <div class="cell">journal 为权威：Provider 检测投影漂移时以 journal 重建并告警；人工改状态的正道是 <code>/devflow</code> 命令或工具</div>
+      </div>
+      <div class="row">
+        <div class="cell">门禁命令本身被开发 agent 篡改（改测试骗过 gate）</div>
+        <div class="cell"><span class="sev med">MED</span></div>
+        <div class="cell">gate 命令定义在 flow.yml/config 而非卡片可写区；reviewing 阶段独立 agent + 只读 preset 交叉检查 diff</div>
+      </div>
+      <div class="row">
+        <div class="cell">git 分支切换导致 .devflow 状态跳变</div>
+        <div class="cell"><span class="sev low">LOW</span></div>
+        <div class="cell">watcher 事件按 journal rev 幂等收敛；rev 回退视为分支切换，driver 静默重扫而非重复派发</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 10 开放问题 ============ -->
+  <section>
+    <div class="sec-head"><span class="num">10</span><h2>开放问题</h2></div>
+    <div class="open-q">
+      <div class="q">
+        <div class="qt">.devflow/ 是否纳入 git 提交？</div>
+        <div class="qd">提交则天然获得多机同步与历史审计，但 journal 高频追加会污染 PR diff；折中：卡片与 artifacts 提交、journal 走 .gitignore + 定期快照。影响切片 1 的归档设计。</div>
+        <div class="owner">决策点 · 切片 1 之前</div>
+      </div>
+      <div class="q">
+        <div class="qt">developing 的默认执行体选 goal 还是 ralph？</div>
+        <div class="qd">goal 保留同会话上下文、便于人工介入；ralph 每轮新鲜上下文、更抗上下文腐化但成本更高。倾向默认 goal、ralph 作为卡片级 opt-in（frontmatter 声明）。</div>
+        <div class="owner">决策点 · 切片 3 之前，可先都实现再看实测</div>
+      </div>
+      <div class="q">
+        <div class="qt">跨仓库任务如何表达？</div>
+        <div class="qd">v1 限定单工作区（.devflow 随仓库走）。多仓需要卡片引用外部工作区，牵扯 e2b/远端 fs provider 的执行世界切换，留待 seam 稳定后再扩展。</div>
+        <div class="owner">决策点 · 明确 v1 范围外</div>
+      </div>
+      <div class="q">
+        <div class="qt">审批在 headless profile 下如何降级？</div>
+        <div class="qd">审批统一走 <code>ctx.interaction</code> 应答通道后（§06 三分法），headless 的基线行为随之确定：无应答者 → 审批请求挂起、卡片 blocked 等人，与 interaction 能力现有 headless 行为一致。剩余决策点只有一个：CI 场景是否允许配置化豁免人工门禁（全命令门禁），以及豁免记录在 journal 里如何标注。</div>
+        <div class="owner">决策点 · 切片 3 设计时（已收窄）</div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  // 折叠代码块
+  document.querySelectorAll('[data-collapsible] .cb-head').forEach(head => {
+    head.addEventListener('click', () => {
+      const block = head.parentElement;
+      block.classList.toggle('collapsed');
+      head.querySelector('.cb-toggle').textContent =
+        block.classList.contains('collapsed') ? '展开 ▸' : '收起 ▾';
+    });
+  });
+
+  // 状态机节点 → 高亮流转表出边
+  const rows = document.querySelectorAll('#transition-table tr[data-from]');
+  let activeStage = null;
+  document.querySelectorAll('.stage-node').forEach(node => {
+    node.addEventListener('click', () => {
+      const stage = node.dataset.stage;
+      const same = activeStage === stage;
+      document.querySelectorAll('.stage-node').forEach(n => n.classList.remove('active'));
+      rows.forEach(r => r.classList.remove('hl'));
+      if (same) { activeStage = null; return; }
+      activeStage = stage;
+      node.classList.add('active');
+      rows.forEach(r => { if (r.dataset.from === stage) r.classList.add('hl'); });
+    });
+  });
+</script>
+</body>
+</html>

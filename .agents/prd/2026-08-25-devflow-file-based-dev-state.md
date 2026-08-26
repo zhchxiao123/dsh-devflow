@@ -2,7 +2,7 @@
 title: 'devflow: 基于文件的研发状态流转能力缝'
 labels: [kind/feature, ready-for-agent]
 date: 2026-08-25
-design-doc: dsh-devflow-file-based-design.html（会话产物，主仓根目录未跟踪文件）
+design-doc: assets/dsh-devflow-file-based-design.html
 ---
 
 # PRD — devflow：基于文件的研发状态流转
@@ -85,6 +85,6 @@ design-doc: dsh-devflow-file-based-design.html（会话产物，主仓根目录�
 
 ## Further Notes
 
-- 完整设计（含状态机图、数据流图、面板双态样稿、四切片里程碑、风险矩阵）见会话产物 `dsh-devflow-file-based-design.html`。
+- 完整设计（含状态机图、数据流图、面板双态样稿、四切片里程碑、风险矩阵）见 [assets/dsh-devflow-file-based-design.html](assets/dsh-devflow-file-based-design.html)。
 - 实施按四个可独立合并的 PR 切片：① seam + 文件 Provider ② 模型工具 + session 事件 ③ 门禁 + 驱动 ④ Web 面板 + `/devflow` + 收尾。每个非平凡切片按仓库规矩附 Agent Note 与双语 README；GUI 行为变更附真实服务录制的 GIF。
 - 风险与对策（并发覆盖、agent 失控、watch 不可靠、手改漂移、门禁被篡改、分支切换跳变）已在设计文档 §09 编目，实施时逐条落为测试用例。
