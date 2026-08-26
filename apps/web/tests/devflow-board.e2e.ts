@@ -172,6 +172,13 @@ describe.skipIf(MODE === 'record')('web e2e: devflow board across workspaces', (
     expect(await detail.textContent()).toContain('acceptance one')
     expect(await detail.textContent()).toContain('No artifacts yet')
 
+    // The aggregated detail also delivered the journal timeline: the seeded
+    // creation and the previous test's committed move are both entries.
+    const timeline = page.getByRole('list', { name: 'Timeline' })
+    await timeline.waitFor({ timeout: 10_000 })
+    expect(await timeline.textContent()).toContain('created')
+    expect(await timeline.textContent()).toContain('draft → designing')
+
     // The open detail follows a command-plane move live: the current pipeline
     // stage advances from designing (the previous test's move) to ready.
     const current = detail.locator('[class*="pipelineStage"][data-current]')
@@ -182,6 +189,8 @@ describe.skipIf(MODE === 'record')('web e2e: devflow board across workspaces', (
     await input.fill(`/devflow move ${cardId} ready`)
     await input.press('Enter')
     await expect.poll(() => current.textContent(), { timeout: 15_000 }).toBe('ready')
+    // The new journal entry appears in the open timeline live.
+    await expect.poll(() => timeline.textContent(), { timeout: 15_000 }).toContain('designing → ready')
 
     // Back returns to the list without closing the panel.
     await page.getByRole('button', { name: 'Back to board' }).click()

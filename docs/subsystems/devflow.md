@@ -171,6 +171,25 @@ abstract list(filter?: CardFilter, root?: string): Promise<DevCard[]>
 abstract read(id: DevflowCardId, root?: string): Promise<DevCard>
 
 /**
+ * Read one card's complete decoded journal, in revision order. The stream
+ * is validated like a read: a structurally invalid journal fails loudly,
+ * naming the file and line.
+ * @param id - the card id (its directory name).
+ * @param root - devflow root holding the card; omitted uses the implementation's default root.
+ * @returns the decoded entries, oldest first.
+ */
+abstract history(id: DevflowCardId, root?: string): Promise<DevflowJournalEntry[]>
+
+/**
+ * Read the card's current lease holder.
+ * @param id - the card id (its directory name).
+ * @param root - devflow root holding the card; omitted uses the implementation's default root.
+ * @returns the holder facts, or `undefined` while the card is unclaimed; a
+ *   corrupt claim record fails loudly.
+ */
+abstract holder(id: DevflowCardId, root?: string): Promise<ClaimHolder | undefined>
+
+/**
  * Apply implementation-owned defaults to a creation request: the slug when
  * omitted, the devflow root when omitted, and the creation timestamp.
  * @param request - the caller's request.
@@ -251,6 +270,16 @@ abstract archiveDone(root?: string): Promise<DevflowCardId[]>
  * @returns the card with journal-derived current state.
  */
 @Remote('read') async remoteExportRead(id: DevflowCardId, sessionId?: string): Promise<DevCard>
+
+/**
+ * Remote face of the card detail, scoped to the viewing session's
+ * workspace: the read value, its complete decoded journal, and the current
+ * lease holder in one round trip.
+ * @param id - the card id (its directory name).
+ * @param sessionId - the viewing session; resolved like {@link remoteExportList}.
+ * @returns the aggregated detail; `holder` is absent while the card is unclaimed.
+ */
+@Remote('detail') async remoteExportDetail(id: DevflowCardId, sessionId?: string): Promise<DevCardDetail>
 ```
 
 Source: [`packages/devflow/devflow/src/index.ts`](../../packages/devflow/devflow/src/index.ts)

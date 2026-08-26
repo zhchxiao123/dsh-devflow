@@ -8,12 +8,14 @@
 
 `DevflowStore` 是注册在 `ctx.devflow` 上的抽象 Cordis `Service`（每个 context 只允许一个实现；重复注册抛错）。
 
-每个操作都携带显式的 **devflow root** 维度：读取带可选的尾参 `root`，请求携带可选的 `root` 字段并解析进各自的 spec，`ClaimOptions` 为租约携带一个。省略的 root 回退到实现配置的默认根，单根部署因此完全不用提它；返回的 `DevCard` 永远标明其所属的已解析 `root`，不同根下 id 相同的卡是不同的卡。调用方传哪个根由调用方决定——模型工具与 `/devflow` 从发起会话推导 `<会话 cwd>/.devflow`，缝本身从不做工作区到目录的映射。Remote 面是唯一的例外，因为它的调用方是绝不能发送路径的浏览器：它们接收*查看会话的 id*，在 host 侧（经可选组合的 `sessions`/`sessionPersistence` 服务读取活跃或持久化会话头部的 cwd）解析成同一个 root 维度；未知会话是稳定拒绝。
+每个操作都携带显式的 **devflow root** 维度：读取带可选的尾参 `root`，请求携带可选的 `root` 字段并解析进各自的 spec，`ClaimOptions` 为租约携带一个。省略的 root 回退到实现配置的默认根，单根部署因此完全不用提它；返回的 `DevCard` 永远标明其所属的已解析 `root`，不同根下 id 相同的卡是不同的卡。调用方传哪个根由调用方决定——模型工具与 `/devflow` 从发起会话推导 `<会话 cwd>/.devflow`，缝本身从不做工作区到目录的映射。Remote 面是唯一的例外，因为它的调用方是绝不能发送路径的浏览器：它们接收*查看会话的 id*，在 host 侧（经可选组合的 `sessions`/`sessionPersistence` 服务读取活跃或持久化会话头部的 cwd）解析成同一个 root 维度；未知会话是稳定拒绝。除 `list` 与 `read` 外,Remote `detail` 面把一张卡的读值、已解码 journal 与租约持有者(`DevCardDetail`)聚合为一次往返,供看板的详情视图使用。
 
 | 方法 | 行为 |
 |---|---|
 | `list(filter?, root?)` | 一个根的卡片，按 id 排序；`filter.stage` 收窄到一个当前位置。 |
 | `read(id, root?)` | 一张带 journal 推导状态的卡片；卡片缺失抛错。 |
+| `history(id, root?)` | 卡片完整的已解码 journal,从旧到新,流校验与读取一致(结构非法的 journal 指明文件与行号 fail-loud)。 |
+| `holder(id, root?)` | 卡片当前租约持有者(`ClaimHolder`:owner 加最后心跳),未认领为 `undefined`;损坏的 claim 记录 fail-loud。 |
 | `resolveCreate(request)` | 显式默认值补全：把调用方的 `CreateRequest`（标题、Markdown 正文、可选 slug、actor、可选 root）变成完全确定的 `CreateSpec`——slug 省略时由标题推导，root 解析定型，并盖上创建时间戳。 |
 | `create(spec)` | 创建一张卡：顺序号分配（越过归档卡续排，id 永不复用）→ 独占目录创建 → journal 首条 `created`（唯一提交点）→ 投影写入 → `devflow/card-created`。领域拒绝以稳定 code（`empty-title`、`invalid-slug`、`exists`）解析为 `ok: false`；仅基础设施故障才 reject。 |
 | `resolve(request)` | 显式默认值补全：把调用方的 `TransitionRequest` 变成完全确定的 `TransitionSpec`，带已解析的 root 与提交时间戳。 |

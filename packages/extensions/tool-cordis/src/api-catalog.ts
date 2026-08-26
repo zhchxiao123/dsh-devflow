@@ -695,6 +695,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the card with journal-derived current state.',
       },
       {
+        signature: 'abstract history(id: DevflowCardId, root?: string): Promise<DevflowJournalEntry[]>',
+        description: 'Read one card\'s complete decoded journal, in revision order. The stream is validated like a read: a structurally invalid journal fails loudly, naming the file and line.',
+        parameters: [{ name: 'id', description: 'the card id (its directory name).' }, { name: 'root', description: 'devflow root holding the card; omitted uses the implementation\'s default root.' }],
+        returns: 'the decoded entries, oldest first.',
+      },
+      {
+        signature: 'abstract holder(id: DevflowCardId, root?: string): Promise<ClaimHolder | undefined>',
+        description: 'Read the card\'s current lease holder.',
+        parameters: [{ name: 'id', description: 'the card id (its directory name).' }, { name: 'root', description: 'devflow root holding the card; omitted uses the implementation\'s default root.' }],
+        returns: 'the holder facts, or `undefined` while the card is unclaimed; a corrupt claim record fails loudly.',
+      },
+      {
         signature: 'abstract resolveCreate(request: CreateRequest): CreateSpec',
         description: 'Apply implementation-owned defaults to a creation request: the slug when omitted, the devflow root when omitted, and the creation timestamp.',
         parameters: [{ name: 'request', description: 'the caller\'s request.' }],
@@ -747,6 +759,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Remote face of read, scoped to the viewing session\'s workspace.',
         parameters: [{ name: 'id', description: 'the card id (its directory name).' }, { name: 'sessionId', description: 'the viewing session; resolved like {@link remoteExportList}.' }],
         returns: 'the card with journal-derived current state.',
+      },
+      {
+        signature: '@Remote(\'detail\') async remoteExportDetail(id: DevflowCardId, sessionId?: string): Promise<DevCardDetail>',
+        description: 'Remote face of the card detail, scoped to the viewing session\'s workspace: the read value, its complete decoded journal, and the current lease holder in one round trip.',
+        parameters: [{ name: 'id', description: 'the card id (its directory name).' }, { name: 'sessionId', description: 'the viewing session; resolved like {@link remoteExportList}.' }],
+        returns: 'the aggregated detail; `holder` is absent while the card is unclaimed.',
       },
     ],
   },
@@ -3139,6 +3157,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ClaimHandle {\n    id: DevflowCardId;\n    owner: DevActor;\n    heartbeat(): Promise<void>;\n    release(): Promise<void>;\n}',
   },
   {
+    name: 'ClaimHolder',
+    declaration: 'export interface ClaimHolder {\n    owner: DevActor;\n    heartbeatAt: string;\n}',
+  },
+  {
     name: 'ClaimOptions',
     declaration: 'export interface ClaimOptions {\n    staleAfterMs?: number;\n    root?: string;\n}',
   },
@@ -3375,8 +3397,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DevCard {\n    id: DevflowCardId;\n    root: string;\n    title: string;\n    stage: CardLocation;\n    stageRevision: number;\n    blockedFrom?: DevStage;\n    body: string;\n    path: string;\n    artifacts: string[];\n}',
   },
   {
+    name: 'DevCardDetail',
+    declaration: 'export interface DevCardDetail {\n    card: DevCard;\n    entries: DevflowJournalEntry[];\n    holder?: ClaimHolder;\n}',
+  },
+  {
     name: 'DevflowCardId',
     declaration: 'export type DevflowCardId = Branded<\'DevflowCardId\'>;',
+  },
+  {
+    name: 'DevflowJournalEntry',
+    declaration: 'export type DevflowJournalEntry = JournalCreated | JournalTransition | JournalArtifact | JournalClaimExpired;',
   },
   {
     name: 'DevStage',
@@ -3713,6 +3743,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'JobStatus',
     declaration: 'export type JobStatus = \'running\' | \'stopping\' | \'completed\' | \'killed\' | \'failed\';',
+  },
+  {
+    name: 'JournalArtifact',
+    declaration: 'export interface JournalArtifact {\n    rev: number;\n    at: string;\n    type: \'artifact\';\n    path: string;\n    stage: DevStage;\n    by?: DevActor;\n}',
+  },
+  {
+    name: 'JournalClaimExpired',
+    declaration: 'export interface JournalClaimExpired {\n    rev: number;\n    at: string;\n    type: \'claim-expired\';\n    previousOwner: DevActor;\n    by: DevActor;\n}',
+  },
+  {
+    name: 'JournalCreated',
+    declaration: 'export interface JournalCreated {\n    rev: number;\n    at: string;\n    type: \'created\';\n    by: DevActor;\n}',
+  },
+  {
+    name: 'JournalTransition',
+    declaration: 'export interface JournalTransition {\n    rev: number;\n    at: string;\n    type: \'transition\';\n    from: CardLocation;\n    to: CardLocation;\n    by?: DevActor;\n    reason?: string;\n    gate?: {\n        approvedBy: DevActor;\n    };\n}',
   },
   {
     name: 'JsonSchemaNode',

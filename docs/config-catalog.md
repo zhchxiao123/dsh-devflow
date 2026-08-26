@@ -618,7 +618,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/devflow/devflow-filesystem/src/index.ts:41`](../packages/devflow/devflow-filesystem/src/index.ts)
+Source: [`packages/devflow/devflow-filesystem/src/index.ts:42`](../packages/devflow/devflow-filesystem/src/index.ts)
 
 <a id="deepseek-aidsh-devflow-fs-guard"></a>
 

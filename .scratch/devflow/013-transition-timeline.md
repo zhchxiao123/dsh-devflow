@@ -1,6 +1,7 @@
 ---
 title: 'devflow 流转时间线:缝 history/holder + Remote detail 聚合 + 会话反链'
 labels: [kind/feature, ready-for-agent]
+state: closed
 date: 2026-08-26
 prd: .agents/prd/2026-08-26-devflow-card-detail-view.md
 ---
@@ -27,3 +28,11 @@ PRD:`.agents/prd/2026-08-26-devflow-card-detail-view.md`
 ## Blocked by
 
 - `.scratch/devflow/012-card-detail-drawer.md`(时间线渲染进 012 的抽屉容器)
+
+## Resolution
+
+Shipped on branch worktree-devflow-prd. The seam grew `history(id, root?)` (the complete decoded journal in revision order, stream-validated exactly like a read so a broken journal fails loudly in both views, `path:line` attribution intact) and `holder(id, root?)` (the claim record's `{owner, heartbeatAt}`, `undefined` while unclaimed, loud on a corrupt file); the shared decode step was extracted from `foldJournalFile` rather than duplicated. The Remote face aggregates them with the read value behind one `detail(id, sessionId)` call resolved through the same session-to-root path — one round trip, ids only on the wire, unknown sessions the same stable rejection.
+
+The drawer's timeline renders newest-first: per-entry headline (creation, `from → to` move with localized stage names, artifact registration, lease takeover with the evicted owner), actor (agent sessions the client list knew at load time become backlinks through the client sessions service's own `open`; vanished sessions stay plain text), rework reason, and approval signature; the section head shows the current holder with heartbeat freshness plus client-derived card age and rework count, and per-entry stayed durations derive from consecutive timestamps — every metric quietly disappears when a hand-written timestamp does not parse, so scripted cards render fine. The seam grew no statistics API.
+
+Verified: provider history/holder specs (decoded order, malformed-entry and broken-stream fail-loud, root scoping, unclaimed undefined, corrupt claim loud) + Definition-level `detail` aggregation over the real Remote adapters (one resolved root across all three faces, holder key omitted while unclaimed, session resolution and rejections riding the 010 suite) + jsdom timeline suite (all four entry kinds, reasons, approvals, takeovers, holder freshness, backlink vs plain text, unparseable-timestamp degradation, rework counting, anonymous actors, empty timeline) + plugin suite (aggregated fetch, openable-session computation, openSession routing, stale/failure guards) + the real-browser e2e increment (timeline visible in the open detail, `/devflow move` appends a live `designing → ready` entry). Per-file coverage 100% on touched sources; typecheck, lint, doc-sync (catalogs and READMEs bilingually), build, and the one end-of-work full-suite run green except the known pre-existing environmental failures (subprocess exit timeouts, scrollbar rebind, skill-catalog directory leakage), all outside these slices' surfaces.

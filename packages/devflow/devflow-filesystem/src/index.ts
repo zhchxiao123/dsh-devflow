@@ -21,6 +21,7 @@ import type {
   ArtifactResult,
   CardFilter,
   ClaimHandle,
+  ClaimHolder,
   ClaimOptions,
   ClaimResult,
   CreateRequest,
@@ -469,6 +470,41 @@ export class FilesystemDevflowStore extends DevflowStore {
     return await this.loadCard(this.resolveRoot(root), id)
   }
 
+  /**
+   * Read one card's complete decoded journal, stream-validated like a read.
+   * @param id - the card id (its directory name).
+   * @param root - devflow root holding the card; omitted uses the configured default root.
+   * @returns the decoded entries, oldest first.
+   * @throws {Error} `path:line` prefixed decode failures, `path` prefixed stream failures.
+   */
+  async history(id: DevflowCardId, root?: string): Promise<DevflowJournalEntry[]> {
+    const journalPath = join(this.resolveRoot(root), 'tasks', id, 'journal.jsonl')
+    const entries = decodeJournalFile(journalPath, await readRequired(journalPath, `card ${id}`))
+    try {
+      foldJournal(entries)
+    } catch (error) {
+      throw new Error(`${journalPath}: ${message(error)}`)
+    }
+    return entries
+  }
+
+  /**
+   * Read the card's current lease holder from its `claim.json`.
+   * @param id - the card id (its directory name).
+   * @param root - devflow root holding the card; omitted uses the configured default root.
+   * @returns the holder facts, or `undefined` while no claim file exists.
+   * @throws {Error} when the claim file exists but is corrupt.
+   */
+  async holder(id: DevflowCardId, root?: string): Promise<ClaimHolder | undefined> {
+    const claimPath = join(this.resolveRoot(root), 'tasks', id, 'claim.json')
+    try {
+      return await readClaim(claimPath)
+    } catch (error) {
+      if (isAbsentPathError(error)) return undefined
+      throw error
+    }
+  }
+
   private async loadCard(root: string, id: DevflowCardId, options: { warnDrift?: boolean } = {}): Promise<DevCard> {
     const directory = join(root, 'tasks', id)
     const journalPath = join(directory, 'journal.jsonl')
@@ -528,13 +564,13 @@ interface ParsedCardFile {
 }
 
 /**
- * Decode and fold one journal file, attributing every failure to its line.
+ * Decode one journal file's lines, attributing every failure to its line.
  * @param path - the journal path, used in failure messages.
  * @param text - the complete journal text.
- * @returns the folded card state.
- * @throws {Error} `path:line` prefixed decode failures, `path` prefixed fold failures.
+ * @returns the decoded entries in file order.
+ * @throws {Error} `path:line` prefixed decode failures.
  */
-export function foldJournalFile(path: string, text: string): JournalFoldState {
+function decodeJournalFile(path: string, text: string): DevflowJournalEntry[] {
   const entries: DevflowJournalEntry[] = []
   const lines = text.split('\n')
   for (const [index, line] of lines.entries()) {
@@ -551,6 +587,18 @@ export function foldJournalFile(path: string, text: string): JournalFoldState {
       throw new Error(`${path}:${index + 1}: ${message(error)}`)
     }
   }
+  return entries
+}
+
+/**
+ * Decode and fold one journal file, attributing every failure to its line.
+ * @param path - the journal path, used in failure messages.
+ * @param text - the complete journal text.
+ * @returns the folded card state.
+ * @throws {Error} `path:line` prefixed decode failures, `path` prefixed fold failures.
+ */
+export function foldJournalFile(path: string, text: string): JournalFoldState {
+  const entries = decodeJournalFile(path, text)
   try {
     return foldJournal(entries)
   } catch (error) {

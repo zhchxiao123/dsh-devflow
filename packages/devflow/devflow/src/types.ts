@@ -242,6 +242,25 @@ export type ArtifactResult =
   | { ok: true; card: DevCard }
   | { ok: false; code: 'revision-mismatch' | 'illegal-edge'; message: string }
 
+/** Current lease facts of one card, read from its claim record. */
+export interface ClaimHolder {
+  /** The lease's recorded owner. */
+  owner: DevActor
+  /** The owner's last liveness mark (ISO timestamp; empty when the record carries none). */
+  heartbeatAt: string
+}
+
+/**
+ * Aggregated Remote detail of one card: the read value, its complete decoded
+ * journal in revision order, and the current lease holder (absent while
+ * unclaimed).
+ */
+export interface DevCardDetail {
+  card: DevCard
+  entries: DevflowJournalEntry[]
+  holder?: ClaimHolder
+}
+
 /** Options accepted by {@link import('./index.ts').DevflowStore.claim}. */
 export interface ClaimOptions {
   /**

@@ -19,6 +19,7 @@ import type {
   ArtifactRequest,
   ArtifactResult,
   CardFilter,
+  ClaimHolder,
   ClaimOptions,
   ClaimResult,
   CreateRequest,
@@ -26,7 +27,9 @@ import type {
   CreateSpec,
   DevActor,
   DevCard,
+  DevCardDetail,
   DevflowCardId,
+  DevflowJournalEntry,
   TransitionRequest,
   TransitionResult,
   TransitionSpec,
@@ -76,6 +79,25 @@ export abstract class DevflowStore extends TypertRemoteService {
    * @returns the card with journal-derived current state.
    */
   abstract read(id: DevflowCardId, root?: string): Promise<DevCard>
+
+  /**
+   * Read one card's complete decoded journal, in revision order. The stream
+   * is validated like a read: a structurally invalid journal fails loudly,
+   * naming the file and line.
+   * @param id - the card id (its directory name).
+   * @param root - devflow root holding the card; omitted uses the implementation's default root.
+   * @returns the decoded entries, oldest first.
+   */
+  abstract history(id: DevflowCardId, root?: string): Promise<DevflowJournalEntry[]>
+
+  /**
+   * Read the card's current lease holder.
+   * @param id - the card id (its directory name).
+   * @param root - devflow root holding the card; omitted uses the implementation's default root.
+   * @returns the holder facts, or `undefined` while the card is unclaimed; a
+   *   corrupt claim record fails loudly.
+   */
+  abstract holder(id: DevflowCardId, root?: string): Promise<ClaimHolder | undefined>
 
   /**
    * Apply implementation-owned defaults to a creation request: the slug when
@@ -163,6 +185,25 @@ export abstract class DevflowStore extends TypertRemoteService {
   @Remote('read')
   async remoteExportRead(id: DevflowCardId, sessionId?: string): Promise<DevCard> {
     return this.read(id, await this.sessionRoot(sessionId))
+  }
+
+  /**
+   * Remote face of the card detail, scoped to the viewing session's
+   * workspace: the read value, its complete decoded journal, and the current
+   * lease holder in one round trip.
+   * @param id - the card id (its directory name).
+   * @param sessionId - the viewing session; resolved like {@link remoteExportList}.
+   * @returns the aggregated detail; `holder` is absent while the card is unclaimed.
+   */
+  @Remote('detail')
+  async remoteExportDetail(id: DevflowCardId, sessionId?: string): Promise<DevCardDetail> {
+    const root = await this.sessionRoot(sessionId)
+    const [card, entries, holder] = await Promise.all([
+      this.read(id, root),
+      this.history(id, root),
+      this.holder(id, root),
+    ])
+    return { card, entries, ...holder === undefined ? {} : { holder } }
   }
 
   /**

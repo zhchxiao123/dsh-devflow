@@ -32,12 +32,14 @@ function card(over: Omit<Partial<DevCard>, 'id'> & { id: string }): DevCard {
 
 function renderBoard(
   cards: DevCard[] | undefined,
-  detail: DevflowDetailSnapshot = { id: undefined, card: undefined },
+  detail: Partial<DevflowDetailSnapshot> = {},
 ) {
   const board = createBoardSource()
   board.set({ cards })
   const detailSource = createDetailSource()
-  detailSource.set(detail)
+  detailSource.set({
+    id: undefined, card: undefined, entries: undefined, holder: undefined, openableSessions: [], ...detail,
+  })
   function useDevflowBoard<T>(select: (snapshot: { cards: DevCard[] | undefined }) => T): T {
     return select(board.getSnapshot())
   }
@@ -46,10 +48,11 @@ function renderBoard(
   }
   const openCardDetail = vi.fn()
   const closeCardDetail = vi.fn()
+  const openSession = vi.fn()
   const props = {
-    useDevflowBoard, useDevflowDetail, openCardDetail, closeCardDetail, t,
+    useDevflowBoard, useDevflowDetail, openCardDetail, closeCardDetail, openSession, t,
   } as unknown as DevflowBoardActionProps
-  return { ...render(<DevflowBoardAction {...props} />), openCardDetail, closeCardDetail }
+  return { ...render(<DevflowBoardAction {...props} />), openCardDetail, closeCardDetail, openSession }
 }
 
 describe('DevflowBoardAction', () => {
@@ -185,6 +188,114 @@ describe('DevflowBoardAction', () => {
     fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
     const row = screen.getByRole('list', { name: '研发流程看板' }).querySelector('li')
     expect(row?.querySelectorAll('i[data-tone]')).toHaveLength(0)
+  })
+
+  it('renders the transition timeline newest-first with actors, reasons, approvals, and takeovers', () => {
+    const shown = card({ id: '0001-hist', stage: 'developing', stageRevision: 5 })
+    renderBoard([shown], {
+      id: shown.id,
+      card: shown,
+      entries: [
+        { rev: 1, at: '2026-08-01T00:00:00Z', type: 'created', by: { kind: 'human', name: 'byclaw' } },
+        { rev: 2, at: '2026-08-02T00:00:00Z', type: 'transition', from: 'draft', to: 'designing', by: { kind: 'agent', session: 'ses-known' } },
+        { rev: 3, at: '2026-08-02T12:00:00Z', type: 'artifact', stage: 'designing', path: 'artifacts/design.md', by: { kind: 'agent', session: 'ses-gone' } },
+        { rev: 4, at: '2026-08-03T00:00:00Z', type: 'claim-expired', previousOwner: { kind: 'agent', session: 'ses-gone' }, by: { kind: 'command', name: 'devflow' } },
+        { rev: 5, at: '2026-08-04T00:00:00Z', type: 'transition', from: 'designing', to: 'ready', by: { kind: 'human' }, reason: 'fast-tracked', gate: { approvedBy: { kind: 'human', name: 'reviewer' } } },
+      ],
+      holder: { owner: { kind: 'agent', session: 'ses-known' }, heartbeatAt: new Date().toISOString() },
+      openableSessions: ['ses-known'],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+    const timeline = screen.getByRole('list', { name: '流转时间线' })
+    const items = timeline.querySelectorAll('li')
+    expect(items).toHaveLength(5)
+    // Newest first: the approved fast-track leads, creation closes the list.
+    expect(items[0]!.textContent).toContain('方案设计')
+    expect(items[0]!.textContent).toContain('待开发')
+    expect(items[0]!.textContent).toContain('原因:fast-tracked')
+    expect(items[0]!.textContent).toContain('人工审批 · 人工 reviewer')
+    // Durations derive from consecutive timestamps (24h since the takeover).
+    expect(items[0]!.textContent).toContain('停留 24 小时')
+    expect(items[1]!.textContent).toContain('租约接管')
+    expect(items[1]!.textContent).toContain('命令 devflow')
+    expect(items[2]!.textContent).toContain('登记产物 artifacts/design.md')
+    expect(items[4]!.textContent).toContain('创建')
+    expect(items[4]!.textContent).toContain('人工 byclaw')
+    // The holder and the derived summary ride the timeline header.
+    const detail = screen.getByRole('region', { name: '卡片详情' })
+    expect(detail.textContent).toContain('持有者 ses-known')
+    expect(detail.textContent).toContain('卡龄')
+    expect(detail.textContent).toContain('打回 0 次')
+  })
+
+  it('links a timeline agent to its session only while the session is known', () => {
+    const shown = card({ id: '0001-links' })
+    const { openSession } = renderBoard([shown], {
+      id: shown.id,
+      card: shown,
+      entries: [
+        { rev: 1, at: 't1', type: 'created', by: { kind: 'agent', session: 'ses-known' } },
+        { rev: 2, at: 't2', type: 'transition', from: 'draft', to: 'designing', by: { kind: 'agent', session: 'ses-gone' } },
+      ],
+      holder: undefined,
+      openableSessions: ['ses-known'],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+    const link = screen.getByRole('button', { name: '打开会话 ses-known' })
+    fireEvent.click(link)
+    expect(openSession).toHaveBeenCalledWith('ses-known')
+    // The vanished session renders as plain text, and unparseable timestamps
+    // simply omit durations instead of failing the render.
+    expect(screen.queryByRole('button', { name: '打开会话 ses-gone' })).toBeNull()
+    const timeline = screen.getByRole('list', { name: '流转时间线' })
+    expect(timeline.textContent).toContain('ses-gone')
+    expect(timeline.textContent).not.toContain('停留')
+  })
+
+  it('labels anonymous actors, tolerates an empty timeline, and skips an unparseable heartbeat', () => {
+    const shown = card({ id: '0001-anon' })
+    renderBoard([shown], {
+      id: shown.id,
+      card: shown,
+      entries: [
+        { rev: 1, at: 't1', type: 'created', by: { kind: 'agent' } },
+        { rev: 2, at: 't2', type: 'transition', from: 'draft', to: 'blocked', by: { kind: 'command' } },
+      ],
+      holder: { owner: { kind: 'human' }, heartbeatAt: 'not-a-time' },
+      openableSessions: [],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+    const detail = screen.getByRole('region', { name: '卡片详情' })
+    expect(detail.textContent).toContain('智能体')
+    expect(detail.textContent).toContain('命令')
+    expect(detail.textContent).toContain('持有者 人工')
+    expect(detail.textContent).not.toContain('前')
+
+    cleanup()
+    // An empty (but delivered) timeline renders its section without metrics.
+    const bare = card({ id: '0001-bare' })
+    renderBoard([bare], { id: bare.id, card: bare, entries: [], holder: undefined, openableSessions: [] })
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+    const empty = screen.getByRole('region', { name: '卡片详情' })
+    expect(empty.textContent).toContain('打回 0 次')
+    expect(empty.textContent).not.toContain('卡龄')
+  })
+
+  it('counts rework moves in the derived summary', () => {
+    const shown = card({ id: '0001-rework' })
+    renderBoard([shown], {
+      id: shown.id,
+      card: shown,
+      entries: [
+        { rev: 1, at: 't1', type: 'created', by: { kind: 'human' } },
+        { rev: 2, at: 't2', type: 'transition', from: 'reviewing', to: 'developing', reason: 'gaps' },
+        { rev: 3, at: 't3', type: 'transition', from: 'testing', to: 'developing', reason: 'regression' },
+      ],
+      holder: undefined,
+      openableSessions: [],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '1 张研发卡进行中' }))
+    expect(screen.getByRole('region', { name: '卡片详情' }).textContent).toContain('打回 2 次')
   })
 
   it('labels an all-done board idle and closes on Escape', () => {

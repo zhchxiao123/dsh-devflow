@@ -29,8 +29,10 @@ interface Bench {
   listCalls: number
   /** The session id argument of each Remote list fetch, in call order. */
   listSessions: (string | undefined)[]
-  /** The (card id, session id) argument pairs of each Remote read fetch. */
+  /** The (card id, session id) argument pairs of each Remote detail fetch. */
   readCalls: [string, string | undefined][]
+  /** Session ids the plugin asked the client sessions service to open. */
+  openedSessions: string[]
   listeners: { event: string; listener: () => void }[]
   /** Subscribers of the stubbed client sessions list store. */
   sessionSubscribers: (() => void)[]
@@ -47,6 +49,7 @@ async function bench(listResult: () => unknown): Promise<Bench> {
     listCalls: 0,
     listSessions: [],
     readCalls: [],
+    openedSessions: [],
     listeners: [],
     sessionSubscribers: [],
     setCurrentSession: (id) => {
@@ -63,7 +66,7 @@ async function bench(listResult: () => unknown): Promise<Bench> {
   } as never, () => null)
   ctx.provide('sessions', {
     list: {
-      getSnapshot: () => ({ current }),
+      getSnapshot: () => ({ current, ids: ['ses-known'] }),
       subscribe: (listener: () => void) => {
         state.sessionSubscribers.push(listener)
         return () => {
@@ -72,6 +75,7 @@ async function bench(listResult: () => unknown): Promise<Bench> {
         }
       },
     },
+    open: (id: string) => { state.openedSessions.push(id) },
   } as never)
   ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
   const devflowNamespace = {
@@ -80,9 +84,19 @@ async function bench(listResult: () => unknown): Promise<Bench> {
       state.listSessions.push(sessionId)
       return Promise.resolve(listResult())
     },
-    read: (id: string, sessionId?: string) => {
+    detail: (id: string, sessionId?: string) => {
       state.readCalls.push([id, sessionId])
-      return Promise.resolve({ ok: true, value: { id, title: `Card ${id}` } })
+      return Promise.resolve({
+        ok: true,
+        value: {
+          card: { id, title: `Card ${id}` },
+          entries: [
+            { rev: 1, at: 't1', type: 'created', by: { kind: 'agent', session: 'ses-known' } },
+            { rev: 2, at: 't2', type: 'transition', from: 'draft', to: 'designing', by: { kind: 'agent', session: 'ses-gone' } },
+          ],
+          holder: { owner: { kind: 'human' }, heartbeatAt: 't2' },
+        },
+      })
     },
   }
   ctx.provide('remote', {
@@ -178,7 +192,16 @@ describe('ui-devflow browser half', () => {
     await Promise.resolve()
     expect(state.readCalls).toEqual([['0001-a', 'ses-one']])
     await Promise.resolve()
-    expect(seat.hooks.devflowDetail.getSnapshot().card).toMatchObject({ id: '0001-a' })
+    const loaded = seat.hooks.devflowDetail.getSnapshot()
+    expect(loaded.card).toMatchObject({ id: '0001-a' })
+    expect(loaded.entries).toHaveLength(2)
+    expect(loaded.holder).toMatchObject({ owner: { kind: 'human' } })
+    // Only sessions the client list knows become backlinks.
+    expect(loaded.openableSessions).toEqual(['ses-known'])
+
+    // The session backlink intent routes to the client sessions service.
+    seat.openSession('ses-known')
+    expect(state.openedSessions).toEqual(['ses-known'])
 
     // A forwarded devflow event refetches the open detail with the board.
     state.listeners[0]!.listener()
@@ -212,8 +235,8 @@ describe('ui-devflow browser half', () => {
       .find(candidate => candidate.options.id === 'devflow-board')
     const seat = (entry?.inject as (() => DevflowBoardInjected) | undefined)?.()
     if (seat === undefined) throw new Error('missing board seat')
-    const namespace = state.ctx.get('remote.devflow') as { read: (id: string, sessionId?: string) => Promise<unknown> }
-    namespace.read = () => {
+    const namespace = state.ctx.get('remote.devflow') as { detail: (id: string, sessionId?: string) => Promise<unknown> }
+    namespace.detail = () => {
       if (mode === 'throw') throw new Error('wire down')
       return Promise.resolve({ ok: false, error: { code: 'internal', message: 'absent' } })
     }
@@ -230,9 +253,9 @@ describe('ui-devflow browser half', () => {
     expect(seat.hooks.devflowDetail.getSnapshot().id).toBeUndefined()
 
     // A rejection landing after another card opened must not close IT.
-    namespace.read = () => Promise.reject(new Error('late failure'))
+    namespace.detail = () => Promise.reject(new Error('late failure'))
     seat.openCardDetail('0001-a' as never)
-    namespace.read = (id: string) => Promise.resolve({ ok: true, value: { id } })
+    namespace.detail = (id: string) => Promise.resolve({ ok: true, value: { card: { id }, entries: [] } })
     seat.openCardDetail('0002-b' as never)
     await Promise.resolve()
     await Promise.resolve()

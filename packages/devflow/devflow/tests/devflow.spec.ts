@@ -9,6 +9,7 @@ import type {
   ArtifactRequest,
   ArtifactResult,
   CardFilter,
+  ClaimHolder,
   ClaimResult,
   CreateRequest,
   CreateResult,
@@ -125,6 +126,14 @@ class StubStore extends DevflowStore {
     return Promise.reject(new Error(`no card ${id}`))
   }
 
+  history(_id: DevflowCardId, _root?: string): Promise<DevflowJournalEntry[]> {
+    return Promise.resolve([])
+  }
+
+  holder(_id: DevflowCardId, _root?: string): Promise<ClaimHolder | undefined> {
+    return Promise.resolve(undefined)
+  }
+
   resolve(request: TransitionRequest): TransitionSpec {
     return { ...request, root: request.root ?? '/stub', at: 'stub' }
   }
@@ -217,5 +226,53 @@ describe('DevflowStore service registration', () => {
     await ctx.plugin(StubStore).await()
     const store = ctx.get('devflow') as StubStore
     await expect(store.remoteExportList(undefined, 'ses-any')).rejects.toThrow(/no session service/)
+  })
+
+  it('aggregates the Remote detail from the read, history, and holder faces with one resolved root', async () => {
+    const seenRoots: (string | undefined)[] = []
+    const holderValue: ClaimHolder = { owner: { kind: 'agent', session: 'ses-9' }, heartbeatAt: '2026-08-26T00:00:00Z' }
+    class DetailStore extends StubStore {
+      override read(id: DevflowCardId, root?: string): Promise<DevCard> {
+        seenRoots.push(root)
+        return Promise.resolve({
+          id, root: root ?? '/default', title: 'T', stage: 'draft', stageRevision: 1,
+          body: '', path: 'p', artifacts: [],
+        })
+      }
+
+      override history(_id: DevflowCardId, root?: string): Promise<DevflowJournalEntry[]> {
+        seenRoots.push(root)
+        return Promise.resolve([{ rev: 1, at: 't1', type: 'created', by: { kind: 'human' } }])
+      }
+
+      override holder(_id: DevflowCardId, root?: string): Promise<ClaimHolder | undefined> {
+        seenRoots.push(root)
+        return Promise.resolve(holderValue)
+      }
+    }
+    const ctx = new Context()
+    ctx.provide('sessions', {
+      get: () => ({ header: { cwd: '/workspaces/alpha' } }),
+    } as never)
+    await ctx.plugin(DetailStore).await()
+    const store = ctx.get('devflow') as DetailStore
+
+    const detail = await store.remoteExportDetail(DevflowCardId('0001-a'), 'ses-live')
+    expect(detail.card.title).toBe('T')
+    expect(detail.entries).toHaveLength(1)
+    expect(detail.holder).toEqual(holderValue)
+    const root = join('/workspaces/alpha', '.devflow')
+    expect(seenRoots).toEqual([root, root, root])
+
+    // Unclaimed cards omit the holder key entirely (exact wire JSON).
+    class UnclaimedStore extends DetailStore {
+      override holder(): Promise<ClaimHolder | undefined> {
+        return Promise.resolve(undefined)
+      }
+    }
+    const bare = new Context()
+    await bare.plugin(UnclaimedStore).await()
+    const unclaimed = await (bare.get('devflow') as UnclaimedStore).remoteExportDetail(DevflowCardId('0001-a'))
+    expect('holder' in unclaimed).toBe(false)
   })
 })

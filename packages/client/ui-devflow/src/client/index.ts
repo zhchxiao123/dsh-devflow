@@ -16,10 +16,11 @@
  * card moves belong to the model tools and the `/devflow` intervention plane.
  */
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { DevflowCardId } from '@deepseek-ai/dsh-devflow/client'
 import { DevflowBoardAction } from './DevflowBoardAction.tsx'
 import type { DevflowBoardInjected } from './DevflowBoardAction.tsx'
-import { createBoardSource, createDetailSource } from './board.ts'
+import { CLOSED_DETAIL, createBoardSource, createDetailSource } from './board.ts'
 import { en, NS, zh, type DevflowKey } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face.
@@ -56,23 +57,39 @@ export function apply(ctx: ClientContext): void {
   const board = createBoardSource()
   const detail = createDetailSource()
   const currentSession = (): string | undefined => ctx.sessions.list.getSnapshot().current
-  const closeCardDetail = (): void => { detail.set({ id: undefined, card: undefined }) }
+  const closeCardDetail = (): void => { detail.set(CLOSED_DETAIL) }
   const loadDetail = async (id: DevflowCardId): Promise<void> => {
     try {
-      const result = await ctx.remote.devflow.read(id, currentSession())
+      const result = await ctx.remote.devflow.detail(id, currentSession())
       // A stale settlement (the detail moved on meanwhile) must not clobber it.
       if (detail.getSnapshot().id !== id) return
-      if (result.ok) detail.set({ id, card: result.value })
-      else closeCardDetail()
+      if (!result.ok) {
+        closeCardDetail()
+        return
+      }
+      // Timeline agents backlink only to sessions the client can open.
+      const known = new Set<string>(ctx.sessions.list.getSnapshot().ids)
+      const openableSessions = [...new Set(result.value.entries.flatMap((entry) => {
+        const by = entry.by
+        return by?.kind === 'agent' && by.session !== undefined && known.has(by.session) ? [by.session] : []
+      }))]
+      detail.set({
+        id,
+        card: result.value.card,
+        entries: result.value.entries,
+        holder: result.value.holder,
+        openableSessions,
+      })
     } catch {
       // A missing card or a transient wire failure closes back to the list.
       if (detail.getSnapshot().id === id) closeCardDetail()
     }
   }
   const openCardDetail = (id: DevflowCardId): void => {
-    detail.set({ id, card: undefined })
+    detail.set({ ...CLOSED_DETAIL, id })
     void loadDetail(id)
   }
+  const openSession = (id: string): void => { ctx.sessions.open(id as SessionId) }
   const refresh = async (): Promise<void> => {
     // The open detail rides every board refresh, so an event-driven refetch
     // updates both views from the same trigger.
@@ -119,6 +136,7 @@ export function apply(ctx: ClientContext): void {
         hooks: { devflowBoard: board, devflowDetail: detail },
         openCardDetail,
         closeCardDetail,
+        openSession,
       }),
     }, DevflowBoardAction),
   )

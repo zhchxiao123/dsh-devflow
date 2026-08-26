@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { escapeDismissHandler, IconChevronDownOutline14, MarkdownText, StateDot, useDismissOnOutsidePointer, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import type { CardLocation, DevCard, DevflowCardId, DevStage } from '@deepseek-ai/dsh-devflow/client'
+import type { CardLocation, ClaimHolder, DevActor, DevCard, DevflowCardId, DevflowJournalEntry, DevStage } from '@deepseek-ai/dsh-devflow/client'
 import type { DevflowBoardSource, DevflowDetailSource } from './board.ts'
 import { NS } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -20,6 +20,8 @@ export interface DevflowBoardInjected {
   openCardDetail(id: DevflowCardId): void
   /** Close the open detail back to the list. */
   closeCardDetail(): void
+  /** Switch the app to the given session (a timeline backlink). */
+  openSession(id: string): void
 }
 
 /** Full props for the floating devflow board control. */
@@ -87,12 +89,167 @@ function stageProgress(card: DevCard): { fill: number; tone: StateDotState } {
   return { fill: from + 1, tone: 'warning' }
 }
 
+/** `Date.parse` that reports unparseable timestamps as `undefined` instead of NaN. */
+function parseAt(at: string): number | undefined {
+  const ms = Date.parse(at)
+  return Number.isNaN(ms) ? undefined : ms
+}
+
+/** Coarse human duration: minutes under 90, hours under two days, days beyond. */
+function formatDuration(ms: number, t: TranslateNS<typeof NS>): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000))
+  if (minutes < 90) return t('duration.minutes', { n: minutes })
+  const hours = Math.round(minutes / 60)
+  if (hours < 48) return t('duration.hours', { n: hours })
+  return t('duration.days', { n: Math.round(hours / 24) })
+}
+
+/** Localized label of one journal actor; an agent actor is its session id. */
+function actorLabel(actor: DevActor, t: TranslateNS<typeof NS>): string {
+  switch (actor.kind) {
+    case 'human':
+      return actor.name === undefined ? t('actor.human') : t('actor.human.named', { name: actor.name })
+    case 'agent':
+      return actor.session ?? t('actor.agent.unknown')
+    case 'command':
+      return actor.name === undefined ? t('actor.command') : t('actor.command.named', { name: actor.name })
+  }
+}
+
+/**
+ * Rework predicate mirrored from `isReworkEdge` in `@deepseek-ai/dsh-devflow`
+ * (the client bundle purity gate forbids the value import): a legal move back
+ * to `developing` from either checking stage.
+ */
+function isRework(entry: DevflowJournalEntry): boolean {
+  return entry.type === 'transition' && entry.to === 'developing'
+    && (entry.from === 'reviewing' || entry.from === 'testing')
+}
+
+/** A timeline actor: a clickable session backlink while the session is known, plain text otherwise. */
+function TimelineActor({ actor, openable, openSession, t }: {
+  actor: DevActor
+  openable: readonly string[]
+  openSession: (id: string) => void
+  t: TranslateNS<typeof NS>
+}) {
+  if (actor.kind === 'agent' && actor.session !== undefined && openable.includes(actor.session)) {
+    const session = actor.session
+    return (
+      <button
+        type="button"
+        className={css.sessionLink}
+        aria-label={t('timeline.openSession', { session })}
+        onClick={() => { openSession(session) }}
+      >
+        {session}
+      </button>
+    )
+  }
+  return <span className={css.timelineActor}>{actorLabel(actor, t)}</span>
+}
+
+/** The headline of one timeline entry, by its journal kind. */
+function entryLabel(entry: DevflowJournalEntry, t: TranslateNS<typeof NS>): string {
+  switch (entry.type) {
+    case 'created':
+      return t('timeline.created')
+    case 'transition':
+      return t('timeline.move', { from: stageLabel(entry.from, t), to: stageLabel(entry.to, t) })
+    case 'artifact':
+      return t('timeline.artifact', { path: entry.path })
+    case 'claim-expired':
+      return t('timeline.takeover', { owner: actorLabel(entry.previousOwner, t) })
+  }
+}
+
+/**
+ * The card's transition timeline, newest entry first: headline, actor
+ * (session backlinks while known), rework reason, approval signature, and the
+ * duration spent since the previous entry — omitted whenever a hand-written
+ * timestamp does not parse.
+ */
+function CardTimeline({ entries, openable, openSession, t }: {
+  entries: readonly DevflowJournalEntry[]
+  openable: readonly string[]
+  openSession: (id: string) => void
+  t: TranslateNS<typeof NS>
+}) {
+  return (
+    <ul className={css.timeline} aria-label={t('detail.timeline')}>
+      {entries.map((entry, index) => {
+        const at = parseAt(entry.at)
+        const previousEntry = index === 0 ? undefined : entries.at(index - 1)
+        const previous = previousEntry === undefined ? undefined : parseAt(previousEntry.at)
+        const stayed = at !== undefined && previous !== undefined && at > previous ? at - previous : undefined
+        const actor = entry.by
+        return (
+          <li key={entry.rev} className={css.timelineEntry}>
+            <div className={css.timelineHead}>
+              <span className={css.timelineLabel}>{entryLabel(entry, t)}</span>
+              {actor === undefined ? null : <TimelineActor actor={actor} openable={openable} openSession={openSession} t={t} />}
+            </div>
+            <div className={css.timelineMeta}>
+              <span className={css.revision}>{t('row.revision', { revision: entry.rev })}</span>
+              {at === undefined ? null : <span>{new Date(at).toLocaleString()}</span>}
+              {stayed === undefined ? null : <span>{t('timeline.stayed', { duration: formatDuration(stayed, t) })}</span>}
+            </div>
+            {entry.type === 'transition' && entry.reason !== undefined
+              ? <div className={css.timelineNote}>{t('timeline.reason', { reason: entry.reason })}</div>
+              : null}
+            {entry.type === 'transition' && entry.gate !== undefined
+              ? <div className={css.timelineNote}>{t('timeline.approved', { owner: actorLabel(entry.gate.approvedBy, t) })}</div>
+              : null}
+          </li>
+        )
+      }).reverse()}
+    </ul>
+  )
+}
+
+/**
+ * The timeline section's header line: the current lease holder with its
+ * heartbeat freshness, plus the client-derived summary (card age from the
+ * first entry, rework count). Every metric quietly disappears when its
+ * timestamps do not parse.
+ */
+function TimelineSummary({ entries, holder, t }: {
+  entries: readonly DevflowJournalEntry[]
+  holder: ClaimHolder | undefined
+  t: TranslateNS<typeof NS>
+}) {
+  const now = Date.now()
+  const first = entries.at(0)
+  const created = first === undefined ? undefined : parseAt(first.at)
+  const beat = holder === undefined ? undefined : parseAt(holder.heartbeatAt)
+  const reworks = entries.filter(isRework).length
+  return (
+    <div className={css.timelineSummary}>
+      {holder === undefined ? null : (
+        <span>
+          {t('detail.holder', { owner: actorLabel(holder.owner, t) })}
+          {beat === undefined || beat > now ? '' : ` · ${t('time.ago', { duration: formatDuration(now - beat, t) })}`}
+        </span>
+      )}
+      {created === undefined || created > now ? null : <span>{t('detail.age', { duration: formatDuration(now - created, t) })}</span>}
+      <span>{t('detail.reworks', { count: reworks })}</span>
+    </div>
+  )
+}
+
 /**
  * The detail view's requirement sheet: identity, the enlarged named pipeline,
  * the Markdown body (its checklist read-only), the artifact list, and the
  * card file path. Rendered inside the open panel in place of the list.
  */
-function CardDetail({ card, t }: { card: DevCard; t: TranslateNS<typeof NS> }) {
+function CardDetail({ card, entries, holder, openable, openSession, t }: {
+  card: DevCard
+  entries: readonly DevflowJournalEntry[] | undefined
+  holder: ClaimHolder | undefined
+  openable: readonly string[]
+  openSession: (id: string) => void
+  t: TranslateNS<typeof NS>
+}) {
   const progress = stageProgress(card)
   return (
     <div className={css.detail}>
@@ -132,6 +289,13 @@ function CardDetail({ card, t }: { card: DevCard; t: TranslateNS<typeof NS> }) {
             </ul>
           )}
       </div>
+      {entries === undefined ? null : (
+        <div className={css.detailTimeline}>
+          <span className={css.detailSectionTitle}>{t('detail.timeline')}</span>
+          <TimelineSummary entries={entries} holder={holder} t={t} />
+          <CardTimeline entries={entries} openable={openable} openSession={openSession} t={t} />
+        </div>
+      )}
       <div className={css.detailPath}>{card.path}</div>
     </div>
   )
@@ -152,7 +316,9 @@ function CardDetail({ card, t }: { card: DevCard; t: TranslateNS<typeof NS> }) {
  *   detail intents, and the namespace translator.
  * @returns the floating pill and its board panel, or null when there is nothing to show.
  */
-export function DevflowBoardAction({ useDevflowBoard, useDevflowDetail, openCardDetail, closeCardDetail, t }: DevflowBoardActionProps) {
+export function DevflowBoardAction(
+  { useDevflowBoard, useDevflowDetail, openCardDetail, closeCardDetail, openSession, t }: DevflowBoardActionProps,
+) {
   const cards = useDevflowBoard(snapshot => snapshot.cards)
   const detail = useDevflowDetail(snapshot => snapshot)
   const [open, setOpen] = useState(false)
@@ -221,7 +387,16 @@ export function DevflowBoardAction({ useDevflowBoard, useDevflowDetail, openCard
                 <div className={css.detailScroll} role="region" aria-label={t('detail.aria')}>
                   {detail.card === undefined
                     ? <div className={css.detailEmpty}>{t('detail.loading')}</div>
-                    : <CardDetail card={detail.card} t={t} />}
+                    : (
+                      <CardDetail
+                        card={detail.card}
+                        entries={detail.entries}
+                        holder={detail.holder}
+                        openable={detail.openableSessions}
+                        openSession={openSession}
+                        t={t}
+                      />
+                    )}
                 </div>
               )
               : (
